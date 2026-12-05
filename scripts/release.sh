@@ -27,6 +27,7 @@ NOTES=""
 REPLACE=0
 ALLOW_DIRTY=0
 SKIP_NOTARIZE=0
+CHROMIUM=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,6 +47,11 @@ while [ $# -gt 0 ]; do
       SKIP_NOTARIZE=1
       shift
       ;;
+    --chromium)
+      # Kite on its own Chromium build (kite-core) instead of CEF.
+      CHROMIUM=1
+      shift
+      ;;
     -h|--help)
       sed -n '2,15p' "$0"
       exit 0
@@ -63,7 +69,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$VERSION" ] || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-  echo "Usage: scripts/release.sh <version> [--notes \"...\"] [--replace] [--skip-notarize]" >&2
+  echo "Usage: scripts/release.sh <version> [--notes \"...\"] [--replace] [--skip-notarize] [--chromium]" >&2
   echo "Example: scripts/release.sh 0.2.0" >&2
   exit 1
 fi
@@ -96,6 +102,11 @@ if command -v xcodegen >/dev/null 2>&1; then
   xcodegen generate >/dev/null
 fi
 
+if [ "$CHROMIUM" -eq 1 ]; then
+  echo "Packaging Kite $VERSION (build $BUILD) on Chromium..."
+  "${KITE_CORE:-$HOME/kite-core}/scripts/package-kite.sh" "$VERSION" "$BUILD" "$OUT_DIR/chromium"
+  APP="$OUT_DIR/chromium/Kite.app"
+else
 echo "Building Kite $VERSION (build $BUILD)..."
 xcodebuild \
   -project Embark.xcodeproj \
@@ -111,6 +122,7 @@ xcodebuild \
   build
 
 APP="$DERIVED/Build/Products/Release-chromium/Kite.app"
+fi
 [ -d "$APP" ] || { echo "Expected built app at $APP" >&2; exit 1; }
 
 echo "Signing Kite.app..."

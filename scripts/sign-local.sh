@@ -161,13 +161,36 @@ fi
 
 sign() { codesign "${SIGN_ARGS[@]}" "$@"; }
 
-# Inside out: CEF libraries, CEF framework, helper apps, Sparkle, then Kite.app.
-FW="$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
-for lib in "$FW"/Versions/A/Libraries/*.dylib; do sign "$lib"; done
-sign "$FW"
-for helper in "$APP"/Contents/Frameworks/*.app; do
-  sign --entitlements "$HELPER_ENTITLEMENTS" "$helper"
-done
+CHROMIUM_FW="$APP/Contents/Frameworks/Kite Framework.framework"
+if [ -d "$CHROMIUM_FW" ]; then
+  # Kite on its own Chromium build (kite-core): Chrome's layout, helpers inside the framework.
+  CHROME_SRC="${CHROMIUM_SRC:-$HOME/kite-chromium/src}"
+  VERSION_DIR="$(cd "$CHROMIUM_FW/Versions/Current" && pwd -P)"
+  for lib in "$VERSION_DIR"/Libraries/*.dylib; do [ -e "$lib" ] && sign "$lib"; done
+  for helper in "$VERSION_DIR"/Helpers/*; do
+    case "$helper" in
+      *"(Renderer)".app) sign --entitlements "$CHROME_SRC/chrome/app/helper-renderer-entitlements.plist" "$helper" ;;
+      *"(GPU)".app) sign --entitlements "$CHROME_SRC/chrome/app/helper-gpu-entitlements.plist" "$helper" ;;
+      *) sign "$helper" ;;
+    esac
+  done
+  sign "$CHROMIUM_FW"
+  sign "$APP/Contents/Frameworks/libKiteUI.dylib"
+  # Chrome's own device entitlements (Bluetooth, USB, printing, photos) with Kite's.
+  CHROME_APP_ENTITLEMENTS="$CHROME_SRC/chrome/app/app-entitlements.plist"
+  for key in $(plutil -convert json -o - "$CHROME_APP_ENTITLEMENTS" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))'); do
+    /usr/libexec/PlistBuddy -c "Print :$key" "$FINAL_APP_ENTITLEMENTS" >/dev/null 2>&1 \
+      || /usr/libexec/PlistBuddy -c "Add :$key bool true" "$FINAL_APP_ENTITLEMENTS"
+  done
+else
+  # Inside out: CEF libraries, CEF framework, helper apps, Sparkle, then Kite.app.
+  FW="$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
+  for lib in "$FW"/Versions/A/Libraries/*.dylib; do sign "$lib"; done
+  sign "$FW"
+  for helper in "$APP"/Contents/Frameworks/*.app; do
+    sign --entitlements "$HELPER_ENTITLEMENTS" "$helper"
+  done
+fi
 
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 if [ -d "$SPARKLE" ]; then
