@@ -560,7 +560,7 @@ private struct PageContainer: NSViewRepresentable {
 
 /// Drops a sidebar tab or favorite onto the page: it opens as a split pane on that side of the
 /// current page (or split).
-private struct PageDropHandler: DropDelegate {
+struct PageDropHandler: DropDelegate {
     let store: BrowserStore
     @Binding var zone: PageDropZone?
 
