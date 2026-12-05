@@ -792,7 +792,7 @@ private struct UnsupportedVideoOverlay: View {
 
 /// The window's theme, fading toward the next space's during a swipe. Its own view so a swipe
 /// redraws only the background, not the whole window, on every frame.
-private struct WindowBackground: View {
+struct WindowBackground: View {
     let theme: SpaceTheme
     @Environment(BrowserStore.self) private var store
 

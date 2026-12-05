@@ -287,16 +287,20 @@ struct PermissionRequest: Identifiable {
 
 enum Engines {
     @MainActor static func make() -> BrowserEngine {
-        #if ENGINE_CEF
+        #if ENGINE_CHROME_SHELL
+        // Kite's UI inside a Chromium fork (kite-core): Chromium itself is the browser, so
+        // tabs are real Chrome tabs and Chrome extensions work.
+        return ChromeShellEngine()
+        #elseif ENGINE_CEF
         return CEFEngine()
         #else
         return WebKitEngine()
         #endif
     }
 
-    /// WebKit for protected video when the main engine is Chromium.
+    /// WebKit for protected video when the main engine is CEF.
     @MainActor static func makeMediaEngine() -> BrowserEngine? {
-        #if ENGINE_CEF
+        #if ENGINE_CEF && !ENGINE_CHROME_SHELL
         return WebKitEngine()
         #else
         return nil
