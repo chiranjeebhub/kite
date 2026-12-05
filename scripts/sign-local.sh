@@ -169,8 +169,9 @@ if [ -d "$CHROMIUM_FW" ]; then
   for lib in "$VERSION_DIR"/Libraries/*.dylib; do [ -e "$lib" ] && sign "$lib"; done
   for helper in "$VERSION_DIR"/Helpers/*; do
     case "$helper" in
-      *"(Renderer)".app) sign --entitlements "$CHROME_SRC/chrome/app/helper-renderer-entitlements.plist" "$helper" ;;
-      *"(GPU)".app) sign --entitlements "$CHROME_SRC/chrome/app/helper-gpu-entitlements.plist" "$helper" ;;
+      # Every renderer and GPU helper, "Aperitif" ones included, needs Chrome's JIT entitlements.
+      *Renderer*.app) sign --entitlements "$CHROME_SRC/chrome/app/helper-renderer-entitlements.plist" "$helper" ;;
+      *GPU*.app) sign --entitlements "$CHROME_SRC/chrome/app/helper-gpu-entitlements.plist" "$helper" ;;
       *) sign "$helper" ;;
     esac
   done
