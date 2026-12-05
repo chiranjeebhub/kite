@@ -37,8 +37,10 @@ struct PeekCard: View {
                 .frame(height: 34)
                 PageHost(tab: tab, profile: profile)
             }
-            // The background inside the clip, so no light hairline shows past the page's edge.
-            .background(.background)
+            // The header's background inside the clip, so no light hairline shows past its edge.
+            // Only the header's: the page paints its own, and in the Chromium shell Chrome's
+            // page shows through from under the card.
+            .background(alignment: .top) { Rectangle().fill(.background).frame(height: 34) }
             .clipShape(.rect(cornerRadius: 12, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
