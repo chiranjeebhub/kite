@@ -811,7 +811,7 @@ struct WindowBackground: View {
 
 /// A thin bar along the page's top edge that fills as the page loads, then fades. It reads only
 /// its own tab's `TabIndicator`, so progress ticks in background tabs cause zero redraws.
-private struct PageLoadingBar: View {
+struct PageLoadingBar: View {
     let tabID: BrowserTab.ID
     @Environment(PagePool.self) private var pool
     /// The last progress seen, so the bar fades out full instead of snapping back.
@@ -1014,7 +1014,7 @@ private struct WindowReader: NSViewRepresentable {
 }
 
 /// The Library's Notes with nothing picked.
-private struct LibraryNoteEmptyPage: View {
+struct LibraryNoteEmptyPage: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: "note.text").font(.system(size: 34)).foregroundStyle(.tertiary)
