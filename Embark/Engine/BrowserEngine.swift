@@ -11,6 +11,10 @@ protocol BrowserEngine: AnyObject {
     func extensions(for profile: Profile) -> [InstalledExtension]
     /// Reads installed extensions off the main thread when supported.
     func loadExtensions(for profile: Profile) async -> [InstalledExtension]
+    /// Runs an extension's toolbar action the engine's own way (its popup or side panel, shown
+    /// by the engine at `anchor`, a rect in the window's top-left coordinates). False when the
+    /// engine leaves popups to Kite's extensions popover.
+    func runExtensionAction(_ id: String, profile: Profile, anchor: CGRect) -> Bool
     /// Deletes a profile's logins, cookies, history and cache from disk. Its pages are closed.
     func removeData(for profile: Profile)
     /// Downloads from every page: `destination` picks where a new one is saved (nil cancels it)
@@ -36,6 +40,7 @@ extension BrowserEngine {
     var supportsExtensions: Bool { false }
     func extensions(for profile: Profile) -> [InstalledExtension] { [] }
     func loadExtensions(for profile: Profile) async -> [InstalledExtension] { extensions(for: profile) }
+    func runExtensionAction(_ id: String, profile: Profile, anchor: CGRect) -> Bool { false }
     func observeDownloads(destination: @escaping (String) -> URL?, update: @escaping (Download) -> Void) {}
     func cancelDownload(_ id: Download.ID) {}
     var supportsSiteSettings: Bool { false }

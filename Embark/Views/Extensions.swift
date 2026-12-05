@@ -6,20 +6,25 @@ import SwiftUI
 struct ExtensionsButton: View {
     let profile: Profile
     @State private var isPresented = false
+    /// Where the button is in the window, for engines that show popups themselves.
+    @State private var frame: CGRect = .zero
 
     var body: some View {
         Button { isPresented = true } label: {
             Image(systemName: "puzzlepiece.extension").font(.system(size: 13))
         }
         .help("Extensions")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-            ExtensionsPopover(profile: profile, isPresented: $isPresented)
+            ExtensionsPopover(profile: profile, anchor: frame, isPresented: $isPresented)
         }
     }
 }
 
 private struct ExtensionsPopover: View {
     let profile: Profile
+    /// The extensions button's frame in the window.
+    let anchor: CGRect
     @Binding var isPresented: Bool
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
@@ -145,7 +150,11 @@ private struct ExtensionsPopover: View {
     /// Shows the popup; an extension without one opens its options. A disabled one, or one
     /// with neither, shows Settings ▸ Extensions: Kite's engine has no chrome://extensions.
     private func activate(_ ext: InstalledExtension) {
-        if ext.isEnabled, ext.popupURL != nil {
+        // An engine that runs extensions natively (the Chromium shell) shows the popup or
+        // side panel itself, with the extension's full powers.
+        if ext.isEnabled, pool.runExtensionAction(ext.id, profile: profile, anchor: anchor) {
+            isPresented = false
+        } else if ext.isEnabled, ext.popupURL != nil {
             opened = ext
         } else if ext.isEnabled, let options = ext.optionsURL {
             open(options, title: ext.name)

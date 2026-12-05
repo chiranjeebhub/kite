@@ -211,6 +211,11 @@ final class PagePool: BrowserPageDelegate {
         await engine.loadExtensions(for: profile)
     }
 
+    /// See `BrowserEngine.runExtensionAction`.
+    func runExtensionAction(_ id: String, profile: Profile, anchor: CGRect) -> Bool {
+        engine.runExtensionAction(id, profile: profile, anchor: anchor)
+    }
+
     /// A page for an extension's popup. It belongs to no tab: the caller closes it when the
     /// popup goes away, and links it opens become tabs.
     func makeExtensionPopup(_ url: URL, profile: Profile) -> BrowserPage {
