@@ -799,15 +799,20 @@ final class PagePool: BrowserPageDelegate {
 
     func page(_ page: BrowserPage, requestsNewTab url: URL) {
         guard let store else { return }
-        // Links from a favorite to another site open in a peek card, as in Arc, so the
-        // favorite's own page stays put and the tab list doesn't fill up.
-        if let id = tabIDs[ObjectIdentifier(page)],
-           let favorite = store.spaces.lazy.compactMap({ $0.favorite(withPage: id) }).first,
-           url.host() != favorite.url.host(), store.peekTab == nil, FavoriteLinkOpening.current() == .peek {
-            store.peek(url)
-            return
-        }
+        if peeksLink(from: page, to: url) { return }
         store.openTab(url)
+    }
+
+    /// Links from a favorite to another site open in a peek card, as in Arc, so the favorite's
+    /// own page stays put and the tab list doesn't fill up. Opens the card and returns true
+    /// when `url` is one of those.
+    func peeksLink(from page: BrowserPage, to url: URL) -> Bool {
+        guard let store, let id = tabIDs[ObjectIdentifier(page)],
+              let favorite = store.spaces.lazy.compactMap({ $0.favorite(withPage: id) }).first,
+              url.host() != favorite.url.host(), store.peekTab == nil, FavoriteLinkOpening.current() == .peek
+        else { return false }
+        store.peek(url)
+        return true
     }
 
     /// The live title and address of a page, including tabs the store doesn't track, like a peek.
