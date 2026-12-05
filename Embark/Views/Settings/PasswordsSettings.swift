@@ -25,6 +25,15 @@ struct PasswordsSettings: View {
 
     var body: some View {
         SettingsPage(pane: .passwords) {
+            // With Chrome's own pages (the Chromium shell), Chrome saves and fills these; its
+            // page manages them.
+            if pool.hasChromePages {
+                SettingsSection {
+                    SettingRow("Chrome's password manager", detail: "Passwords Chrome saves as you sign in, its checkup, and import and export.") {
+                        Button("Open") { openChromePage("chrome://password-manager/passwords") }
+                    }
+                }
+            }
             HStack(spacing: 10) {
                 Picker("Profile", selection: Binding(get: { selectedProfileID }, set: { profileID = $0; revealed = [:] })) {
                     ForEach(store.profiles) { profile in
@@ -154,5 +163,16 @@ struct PasswordsSettings: View {
         } catch {
             notice = "Couldn't save the file."
         }
+    }
+}
+
+extension PasswordsSettings {
+    /// Opens one of Chrome's own pages in a tab of the window in front.
+    fileprivate func openChromePage(_ address: String) {
+        guard let url = URL(string: address) else { return }
+        let browser = pool.store ?? store
+        browser.openTab(url)
+        NSApp.activate()
+        browser.hostWindow?.makeKeyAndOrderFront(nil)
     }
 }

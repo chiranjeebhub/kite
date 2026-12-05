@@ -18,6 +18,15 @@ struct AutofillSettings: View {
 
     var body: some View {
         SettingsPage(pane: .autofill) {
+            // With Chrome's own pages (the Chromium shell), Chrome saves and fills these; its
+            // page manages them.
+            if pool.hasChromePages {
+                SettingsSection {
+                    SettingRow("Chrome's autofill", detail: "Addresses and payment methods Chrome fills in forms.") {
+                        Button("Open") { openChromePage("chrome://settings/autofill") }
+                    }
+                }
+            }
             if store.profiles.count > 1 {
                 Picker("Profile", selection: Binding(get: { selectedProfileID }, set: { profileID = $0 })) {
                     ForEach(store.profiles) { profile in
@@ -250,5 +259,16 @@ private struct CardSheet: View {
             month = draft.card.expMonth ?? 0
             year = draft.card.expYear ?? 0
         }
+    }
+}
+
+extension AutofillSettings {
+    /// Opens one of Chrome's own pages in a tab of the window in front.
+    fileprivate func openChromePage(_ address: String) {
+        guard let url = URL(string: address) else { return }
+        let browser = pool.store ?? store
+        browser.openTab(url)
+        NSApp.activate()
+        browser.hostWindow?.makeKeyAndOrderFront(nil)
     }
 }
