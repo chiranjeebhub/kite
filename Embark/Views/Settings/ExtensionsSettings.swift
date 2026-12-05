@@ -19,6 +19,14 @@ struct ExtensionsSettings: View {
                 ForEach(store.profiles.filter { $0.isPrivate != true }) { profile in
                     profileSection(profile)
                 }
+                if pool.hasChromePages, let profile = store.profiles.first(where: { $0.isPrivate != true }) {
+                    SettingsSection {
+                        SettingRow("Chrome's extensions page",
+                                   detail: "Turn extensions on or off, allow them in private windows, load unpacked ones and set their shortcuts.") {
+                            Button("Open") { open(URL(string: "chrome://extensions")!, in: profile) }
+                        }
+                    }
+                }
                 Text("Extensions that add to pages, like ad blockers, password managers and writing tools, work in Kite. Ones built on Chrome's own window, such as its side panel or tab groups, may not fully work yet; they're marked below.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)

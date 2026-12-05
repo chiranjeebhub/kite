@@ -7,6 +7,8 @@ protocol BrowserEngine: AnyObject {
     func makePage(url: URL, profile: Profile) -> BrowserPage
     /// Whether the engine runs Chrome extensions; without them the extensions button is hidden.
     var supportsExtensions: Bool { get }
+    /// Whether Chrome's own pages (chrome://extensions, chrome://settings) open in tabs.
+    var hasChromePages: Bool { get }
     /// The Chrome extensions installed in a profile.
     func extensions(for profile: Profile) -> [InstalledExtension]
     /// Reads installed extensions off the main thread when supported.
@@ -38,6 +40,7 @@ protocol BrowserEngine: AnyObject {
 
 extension BrowserEngine {
     var supportsExtensions: Bool { false }
+    var hasChromePages: Bool { false }
     func extensions(for profile: Profile) -> [InstalledExtension] { [] }
     func loadExtensions(for profile: Profile) async -> [InstalledExtension] { extensions(for: profile) }
     func runExtensionAction(_ id: String, profile: Profile, anchor: CGRect) -> Bool { false }

@@ -237,7 +237,7 @@ struct CommandBar: View {
         case .developerTools: page?.showDevTools()
         case .showHistory, .clearHistory: openWindow(id: "history")
         case .toggleSidebar: withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
-        case .settings: openSettings()
+        case .settings: openSettings.show()
         }
     }
 

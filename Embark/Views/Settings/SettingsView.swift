@@ -64,10 +64,20 @@ struct SettingsView: View {
 
 /// Opens Settings on a given page, for “Edit Profiles…” and the like.
 extension OpenSettingsAction {
+    /// Set by a host without SwiftUI's Settings scene (the Chromium shell), which opens Kite's
+    /// Settings window itself.
+    @MainActor static var hostOpensSettings: (() -> Void)?
+
     @MainActor
     func callAsFunction(_ pane: SettingsPane) {
         UserDefaults.standard.set(pane.rawValue, forKey: PreferenceKey.settingsPane)
-        callAsFunction()
+        show()
+    }
+
+    /// Opens Settings on the page it was last on.
+    @MainActor
+    func show() {
+        if let open = Self.hostOpensSettings { open() } else { callAsFunction() }
     }
 }
 

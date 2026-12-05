@@ -204,6 +204,7 @@ final class PagePool: BrowserPageDelegate {
     // MARK: Extensions
 
     var supportsExtensions: Bool { engine.supportsExtensions }
+    var hasChromePages: Bool { engine.hasChromePages }
 
     func extensions(for profile: Profile) -> [InstalledExtension] { engine.extensions(for: profile) }
 
