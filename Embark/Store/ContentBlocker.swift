@@ -18,9 +18,18 @@ final class ContentBlocker {
         #if ENGINE_CEF
         return true
         #else
-        return false
+        return host != nil
         #endif
     }
+
+    /// How an engine other than Kite's CEF one blocks (the Chromium shell sets this): turned on
+    /// or off, the sites it's off for, and the list (returning how many domains it holds).
+    struct Host: Sendable {
+        var setEnabled: @Sendable (Bool) -> Void
+        var setAllowedSites: @Sendable ([String]) -> Void
+        var install: @Sendable (Data) -> Int
+    }
+    nonisolated(unsafe) static var host: Host?
 
     @ObservationIgnored private let listFile = BrowserStore.supportDirectory.appending(path: "Blocklist.txt")
     @ObservationIgnored private var isUpdating = false
@@ -57,6 +66,8 @@ final class ContentBlocker {
     func apply(enabled: Bool) {
         #if ENGINE_CEF
         EMBCEFRuntime.setBlocksContent(enabled)
+        #else
+        Self.host?.setEnabled(enabled)
         #endif
     }
 
@@ -80,6 +91,8 @@ final class ContentBlocker {
     private func applyAllowedSites() {
         #if ENGINE_CEF
         EMBCEFRuntime.setContentBlockingAllowedSites(allowedSites.sorted())
+        #else
+        Self.host?.setAllowedSites(allowedSites.sorted())
         #endif
     }
 
@@ -112,7 +125,7 @@ final class ContentBlocker {
         #if ENGINE_CEF
         return EMBCEFRuntime.setContentBlockList(data)
         #else
-        return 0
+        return host?.install(data) ?? 0
         #endif
     }
 }
