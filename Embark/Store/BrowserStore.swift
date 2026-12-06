@@ -172,13 +172,28 @@ final class BrowserStore {
 
     func selectTab(_ id: BrowserTab.ID) {
         if let favorite = selectedSpace?.favorite(withPage: id) { selectFavorite(favorite.id); return }
-        if selectedSpace?.selectedTabID != id { Perf.tabSwitchBegan(to: id) }
-        mutateSelectedSpace { space in
-            space.selectedTabID = id
-            if let i = space.tabs.firstIndex(where: { $0.id == id }) {
-                space.tabs[i].lastActive = .now
-                // Selecting an unloaded folder tab opens its page again.
-                space.tabs[i].isUnloaded = nil
+        guard let currentSpace = selectedSpace else { return }
+        let previousID = currentSpace.selectedTabID
+        if previousID == id, currentSpace.tabs.first(where: { $0.id == id })?.isUnloaded != true { return }
+        if previousID != id { Perf.tabSwitchBegan(to: id) }
+        let now = Date.now
+        library.withoutSync {
+            mutateSelectedSpace { space in
+                // Stamp the tab leaving screen in the same mutation so `markSeen` doesn't cause
+                // a second full sidebar invalidation right after every click.
+                if let previousID, previousID != id {
+                    if let prevIndex = space.tabs.firstIndex(where: { $0.id == previousID }) {
+                        space.tabs[prevIndex].lastActive = now
+                    } else if let prevFav = space.favorites.firstIndex(where: { $0.tab?.id == previousID }) {
+                        space.favorites[prevFav].tab?.lastActive = now
+                    }
+                }
+                space.selectedTabID = id
+                if let i = space.tabs.firstIndex(where: { $0.id == id }) {
+                    space.tabs[i].lastActive = now
+                    // Selecting an unloaded folder tab opens its page again.
+                    space.tabs[i].isUnloaded = nil
+                }
             }
         }
     }
@@ -187,12 +202,27 @@ final class BrowserStore {
     func markSeen(_ ids: Set<BrowserTab.ID>) {
         guard !ids.isEmpty else { return }
         let now = Date.now
-        for s in spaces.indices where spaces[s].tabs.contains(where: { ids.contains($0.id) })
-            || spaces[s].favorites.contains(where: { $0.tab.map { ids.contains($0.id) } ?? false }) {
-            updateSpace(spaces[s].id) { space in
-                for i in space.tabs.indices where ids.contains(space.tabs[i].id) { space.tabs[i].lastActive = now }
-                for i in space.favorites.indices where space.favorites[i].tab.map({ ids.contains($0.id) }) ?? false {
-                    space.favorites[i].tab?.lastActive = now
+        // Skip redundant mutations for tabs already stamped during `selectTab` / `selectFavorite`.
+        let stale = ids.filter { id in
+            for space in spaces {
+                if let tab = space.tabs.first(where: { $0.id == id }) {
+                    return now.timeIntervalSince(tab.lastActive) >= 5
+                }
+                if let favTab = space.favorites.first(where: { $0.tab?.id == id })?.tab {
+                    return now.timeIntervalSince(favTab.lastActive) >= 5
+                }
+            }
+            return false
+        }
+        guard !stale.isEmpty else { return }
+        library.withoutSync {
+            for s in spaces.indices where spaces[s].tabs.contains(where: { stale.contains($0.id) })
+                || spaces[s].favorites.contains(where: { $0.tab.map { stale.contains($0.id) } ?? false }) {
+                updateSpace(spaces[s].id) { space in
+                    for i in space.tabs.indices where stale.contains(space.tabs[i].id) { space.tabs[i].lastActive = now }
+                    for i in space.favorites.indices where space.favorites[i].tab.map({ stale.contains($0.id) }) ?? false {
+                        space.favorites[i].tab?.lastActive = now
+                    }
                 }
             }
         }
@@ -523,7 +553,21 @@ final class BrowserStore {
     /// Shows the favorite's own page (made on first use). The tab list is left alone.
     func selectFavorite(_ id: Favorite.ID) {
         let before = selectedSpace?.selectedTabID
-        mutateSelectedSpace { $0.selectFavorite(id) }
+        let hadTab = selectedSpace?.favorites.first(where: { $0.id == id })?.tab != nil
+        let apply = {
+            self.mutateSelectedSpace { space in
+                if let before {
+                    let now = Date.now
+                    if let prevIndex = space.tabs.firstIndex(where: { $0.id == before }) {
+                        space.tabs[prevIndex].lastActive = now
+                    } else if let prevFav = space.favorites.firstIndex(where: { $0.tab?.id == before }) {
+                        space.favorites[prevFav].tab?.lastActive = now
+                    }
+                }
+                space.selectFavorite(id)
+            }
+        }
+        if hadTab { library.withoutSync(apply) } else { apply() }
         if let after = selectedSpace?.selectedTabID, after != before { Perf.tabSwitchBegan(to: after) }
     }
 

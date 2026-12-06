@@ -13,7 +13,9 @@ final class BrowserLibrary {
     var lastSelectedSpaceID: Space.ID? { didSet { save() } }
 
     @ObservationIgnored private var isLoading = false
-    /// Bumped by each change; a write waits briefly so a drag in the theme picker saves once.
+    /// Suppresses iCloud push notifications for purely local state (e.g. tab selection / lastActive).
+    @ObservationIgnored private var suppressesSync = false
+    /// Bumped by each change; a write waits briefly so rapid tab clicks or theme drags save once.
     @ObservationIgnored private var saveGeneration = 0
     @ObservationIgnored private let fileURL = BrowserStore.supportDirectory.appending(path: "state.json")
     /// False for a private window's library, which is never written to disk.
@@ -65,16 +67,25 @@ final class BrowserLibrary {
         lastSelectedSpaceID = space.id
     }
 
+    /// Runs local-only mutations (such as tab selection or `lastActive` stamps) that should
+    /// persist to disk without triggering an iCloud sync push on every click.
+    func withoutSync(_ body: () -> Void) {
+        let previous = suppressesSync
+        suppressesSync = true
+        defer { suppressesSync = previous }
+        body()
+    }
+
     private func save(notifySync: Bool = true) {
         guard persists, !isLoading else { return }
         saveGeneration += 1
         let generation = saveGeneration
         nonisolated(unsafe) let library = self
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             guard library.saveGeneration == generation else { return }
             library.writeNow()
         }
-        if notifySync {
+        if notifySync && !suppressesSync {
             Task { @MainActor in CloudSyncStore.shared.localLibraryChanged() }
         }
     }

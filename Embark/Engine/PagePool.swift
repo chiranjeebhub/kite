@@ -397,23 +397,26 @@ final class PagePool: BrowserPageDelegate {
 
     @ObservationIgnored private var didPreloadPinned = false
 
-    /// Loads pinned tabs and favorites in the background a few seconds after launch, so they're
-    /// ready the first time they're opened, as in Arc: the current space first, one at a time,
-    /// at most 30, stopping as soon as macOS is short of memory.
+    /// Loads the active space's pinned tabs and favorites in the background after launch settles,
+    /// so favorite clicks feel instant without spawning dozens of renderers or foreign-profile
+    /// helper windows during startup. Stops immediately if macOS reports memory pressure.
     func preloadPinnedPages(from store: BrowserStore) async {
         guard !didPreloadPinned, !store.isPrivate else { return }
         didPreloadPinned = true
         guard UserDefaults.standard.object(forKey: PreferenceKey.preloadsPinnedTabs) as? Bool ?? true else { return }
-        try? await Task.sleep(for: .seconds(3))
+        try? await Task.sleep(for: .seconds(4))
         let pressureAtStart = memoryPressureEvents
-        for (tab, space) in TabSleep.pagesToPreload(in: store.spaces, selected: store.selectedSpaceID, limit: 30) {
+        guard let activeSpace = store.selectedSpace else { return }
+        let activeProfileID = activeSpace.profileID
+        for (tab, space) in TabSleep.pagesToPreload(in: [activeSpace], selected: activeSpace.id, limit: 6) {
             guard !Task.isCancelled, memoryPressureEvents == pressureAtStart, !isMemoryCritical else { return }
-            // Still there, and not opened or closed meanwhile.
+            // Still there, same profile, and not opened or closed meanwhile.
             guard pages[tab.id] == nil, let current = store.spaces.first(where: { $0.id == space.id }),
+                  current.profileID == activeProfileID,
                   let live = current.pageTab(tab.id), live.isUnloaded != true,
                   let profile = store.profile(for: current), profile.isPrivate != true else { continue }
             _ = page(for: live, profile: profile)
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(500))
         }
     }
 

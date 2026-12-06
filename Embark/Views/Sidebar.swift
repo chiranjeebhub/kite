@@ -1069,15 +1069,18 @@ private struct TabList: View {
     /// from the selected tab.
     private func select(_ id: BrowserTab.ID) {
         let flags = NSApp.currentEvent?.modifierFlags ?? []
-        let order = staying.compactMap { row -> BrowserTab.ID? in if case .tab(let tab, _, _) = row { tab.id } else { nil } }
         if flags.contains(.command) {
+            let order = staying.compactMap { row -> BrowserTab.ID? in if case .tab(let tab, _, _) = row { tab.id } else { nil } }
             if marked.isEmpty, let current = space.selectedTabID, current != id, order.contains(current) { marked = [current] }
             if let i = marked.firstIndex(of: id) { marked.remove(at: i) } else { marked.append(id) }
-        } else if flags.contains(.shift), let anchor = marked.last ?? space.selectedTabID,
-                  let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: id) {
-            marked = Array(order[min(a, b)...max(a, b)])
+        } else if flags.contains(.shift) {
+            let order = staying.compactMap { row -> BrowserTab.ID? in if case .tab(let tab, _, _) = row { tab.id } else { nil } }
+            if let anchor = marked.last ?? space.selectedTabID,
+               let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: id) {
+                marked = Array(order[min(a, b)...max(a, b)])
+            }
         } else {
-            marked = []
+            if !marked.isEmpty { marked = [] }
             store.selectTab(id)
         }
     }
@@ -1308,26 +1311,8 @@ private struct FolderRow: View {
         .onKeyPress(.leftArrow) { setExpanded(false); return .handled }
         .onKeyPress(.rightArrow) { setExpanded(true); return .handled }
         .contextMenu {
-            Button("Search Folder…") { showsPeek = true }
-                .disabled(tabCount == 0)
-            Button("Rename") { store.renamingFolderID = folder.id }
-            Button("New Subfolder") { store.addFolder(in: folder.id) }
-                .disabled(depth + 1 >= Folder.maxDepth)
-            Divider()
-            MoveToSpaceMenu(item: .folder(folder.id)) { target in
-                for id in store.moveFolder(folder.id, toSpace: target) { pool.close(id) }
-            }
-            Divider()
-            Button("Expand All") { withAnimation(.folderToggle) { store.setFoldersExpanded(true, under: folder.id) } }
-            Button("Collapse All") { withAnimation(.folderToggle) { store.setFoldersExpanded(false, under: folder.id) } }
-            Divider()
-            Button("Close All Tabs") {
-                for id in store.unloadFolder(folder.id) { pool.close(id) }
-            }
-            .disabled(tabCount == 0)
-            Button("Delete Folder…", role: .destructive) {
-                if tabCount == 0 { store.deleteFolder(folder.id, closingTabs: false) } else { confirmsDelete = true }
-            }
+            FolderRowContextMenu(folder: folder, depth: depth, tabCount: tabCount,
+                                 showsPeek: $showsPeek, confirmsDelete: $confirmsDelete)
         }
         .confirmationDialog("Delete “\(folder.name)”?", isPresented: $confirmsDelete) {
             Button("Close \(tabCount == 1 ? "1 Tab" : "\(tabCount) Tabs")", role: .destructive) {
@@ -1475,65 +1460,110 @@ private struct TabRow: View {
         }
         .onHover { hovering = $0 }
         .contextMenu {
-            if markedTabs.count >= 2 {
-                Button("Open \(min(markedTabs.count, Split.maxPanes)) Tabs in Split View") {
-                    store.makeSplit(markedTabs)
-                    onMarkedUsed()
-                }
-                Button("New Folder with \(markedTabs.count) Tabs") {
-                    store.addFolder(tabs: markedTabs)
-                    onMarkedUsed()
-                }
-            } else if let current = store.selectedTab?.id, current != tab.id {
-                Button("Add to Split View") { store.addToSplit(tab.id, beside: current) }
-            }
-            Menu("Add to Folder") {
-                ForEach(folderChoices, id: \.folder.id) { choice in
-                    Button(String(repeating: "    ", count: choice.depth) + choice.folder.name) {
-                        store.moveTabs(markedTabs.count >= 2 ? markedTabs : [tab.id], toFolder: choice.folder.id)
-                        onMarkedUsed()
-                    }
-                    .disabled(choice.folder.id == tab.folderID)
-                }
-                if !folderChoices.isEmpty { Divider() }
-                Button("New Folder") {
-                    store.addFolder(tabs: markedTabs.count >= 2 ? markedTabs : [tab.id])
-                    onMarkedUsed()
-                }
-            }
-            if tab.folderID != nil {
-                Button("Remove from Folder") { store.moveTabs([tab.id], toFolder: nil) }
-            }
-            MoveToSpaceMenu(item: .tabs(markedTabs.count >= 2 ? markedTabs : [tab.id])) { target in
-                let ids = markedTabs.count >= 2 ? markedTabs : [tab.id]
-                for id in store.moveTabs(ids, toSpace: target) { pool.close(id) }
-                onMarkedUsed()
-            }
-            Button("Add to Favorites") { store.addFavorite(from: tab) }
-            Button("Rename…") { store.renamingTabID = tab.id }
-            if tab.customTitle != nil {
-                Button("Use Page Title") { store.renameTab(tab.id, to: "") }
-            }
-            Button("Copy URL") { copy(tab) }
-            if pool.indicator(for: tab.id).showsSpeaker || pool.indicator(for: tab.id).isMuted {
-                Button(pool.indicator(for: tab.id).isMuted ? "Unmute Tab" : "Mute Tab") { pool.toggleMuted(tab.id) }
-            }
-            Button("Share…") { PageSharing.share(tab.url) }
-            Divider()
-            Button("Close Tab") { pool.close(tab.id); store.closeTab(tab.id) }
+            TabRowContextMenu(tab: tab, markedTabs: markedTabs, onMarkedUsed: onMarkedUsed)
         }
         .animation(.smooth(duration: 0.25), value: isSelected)
+    }
+}
+
+/// Isolated context menu for `FolderRow` so reading `store.spaces` in `MoveToSpaceMenu`
+/// doesn't invalidate every folder row on unrelated tab/space changes.
+private struct FolderRowContextMenu: View {
+    let folder: Folder
+    let depth: Int
+    let tabCount: Int
+    @Binding var showsPeek: Bool
+    @Binding var confirmsDelete: Bool
+    @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        Button("Search Folder…") { showsPeek = true }
+            .disabled(tabCount == 0)
+        Button("Rename") { store.renamingFolderID = folder.id }
+        Button("New Subfolder") { store.addFolder(in: folder.id) }
+            .disabled(depth + 1 >= Folder.maxDepth)
+        Divider()
+        MoveToSpaceMenu(item: .folder(folder.id)) { target in
+            for id in store.moveFolder(folder.id, toSpace: target) { pool.close(id) }
+        }
+        Divider()
+        Button("Expand All") { withAnimation(.folderToggle) { store.setFoldersExpanded(true, under: folder.id) } }
+        Button("Collapse All") { withAnimation(.folderToggle) { store.setFoldersExpanded(false, under: folder.id) } }
+        Divider()
+        Button("Close All Tabs") {
+            for id in store.unloadFolder(folder.id) { pool.close(id) }
+        }
+        .disabled(tabCount == 0)
+        Button("Delete Folder…", role: .destructive) {
+            if tabCount == 0 { store.deleteFolder(folder.id, closingTabs: false) } else { confirmsDelete = true }
+        }
+    }
+}
+
+/// Isolated context menu for `TabRow` so `folderOutline()`, `store.selectedTab`, `store.spaces`,
+/// and `pool.indicator(for:)` are not tracked by `TabRow.body` on every redraw.
+private struct TabRowContextMenu: View {
+    let tab: BrowserTab
+    let markedTabs: [BrowserTab.ID]
+    let onMarkedUsed: () -> Void
+    @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        let folderChoices = store.selectedSpace?.folderOutline() ?? []
+        if markedTabs.count >= 2 {
+            Button("Open \(min(markedTabs.count, Split.maxPanes)) Tabs in Split View") {
+                store.makeSplit(markedTabs)
+                onMarkedUsed()
+            }
+            Button("New Folder with \(markedTabs.count) Tabs") {
+                store.addFolder(tabs: markedTabs)
+                onMarkedUsed()
+            }
+        } else if let current = store.selectedTab?.id, current != tab.id {
+            Button("Add to Split View") { store.addToSplit(tab.id, beside: current) }
+        }
+        Menu("Add to Folder") {
+            ForEach(folderChoices, id: \.folder.id) { choice in
+                Button(String(repeating: "    ", count: choice.depth) + choice.folder.name) {
+                    store.moveTabs(markedTabs.count >= 2 ? markedTabs : [tab.id], toFolder: choice.folder.id)
+                    onMarkedUsed()
+                }
+                .disabled(choice.folder.id == tab.folderID)
+            }
+            if !folderChoices.isEmpty { Divider() }
+            Button("New Folder") {
+                store.addFolder(tabs: markedTabs.count >= 2 ? markedTabs : [tab.id])
+                onMarkedUsed()
+            }
+        }
+        if tab.folderID != nil {
+            Button("Remove from Folder") { store.moveTabs([tab.id], toFolder: nil) }
+        }
+        MoveToSpaceMenu(item: .tabs(markedTabs.count >= 2 ? markedTabs : [tab.id])) { target in
+            let ids = markedTabs.count >= 2 ? markedTabs : [tab.id]
+            for id in store.moveTabs(ids, toSpace: target) { pool.close(id) }
+            onMarkedUsed()
+        }
+        Button("Add to Favorites") { store.addFavorite(from: tab) }
+        Button("Rename…") { store.renamingTabID = tab.id }
+        if tab.customTitle != nil {
+            Button("Use Page Title") { store.renameTab(tab.id, to: "") }
+        }
+        Button("Copy URL") { copy(tab) }
+        if pool.indicator(for: tab.id).showsSpeaker || pool.indicator(for: tab.id).isMuted {
+            Button(pool.indicator(for: tab.id).isMuted ? "Unmute Tab" : "Mute Tab") { pool.toggleMuted(tab.id) }
+        }
+        Button("Share…") { PageSharing.share(tab.url) }
+        Divider()
+        Button("Close Tab") { pool.close(tab.id); store.closeTab(tab.id) }
     }
 
     private func copy(_ tab: BrowserTab) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(LinkCleaner.clean(tab.url).absoluteString, forType: .string)
         store.showToast("Copied URL", symbol: "link")
-    }
-
-    /// Every folder in the space, depth first, for the Add to Folder menu.
-    private var folderChoices: [(folder: Folder, depth: Int)] {
-        store.selectedSpace?.folderOutline() ?? []
     }
 }
 
