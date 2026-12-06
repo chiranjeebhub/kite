@@ -1234,16 +1234,9 @@ private struct FolderRow: View {
     @State private var confirmsDelete = false
     /// The panel listing a closed folder's tabs, shown while the pointer rests on the row.
     @State private var showsPeek = false
-    /// The pointer is over the panel itself.
-    @State private var hoveringPeek = false
     @FocusState private var nameFocused: Bool
 
     private var isRenaming: Bool { store.renamingFolderID == folder.id }
-
-    private struct PeekHover: Equatable {
-        let row: Bool
-        let panel: Bool
-    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1275,19 +1268,6 @@ private struct FolderRow: View {
                     .onTapGesture(count: 2) { store.renamingFolderID = folder.id }
             }
             Spacer(minLength: 0)
-            if hovering && !isRenaming {
-                // A button of its own, so a click on the arrow always opens or closes the folder.
-                Button { toggle() } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(folder.isExpanded ? 90 : 0))
-                        .frame(width: 22, height: 22)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, -6)
-            }
         }
         .padding(.horizontal, 9)
         .frame(height: TabList.rowHeight)
@@ -1296,7 +1276,7 @@ private struct FolderRow: View {
                 RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.22))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5))
             } else {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? Color.hoveredRow(colorScheme) : .clear)
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering || showsPeek ? Color.hoveredRow(colorScheme) : .clear)
                     .padding(.vertical, TabListLayout.highlightInset)
             }
         }
@@ -1306,23 +1286,23 @@ private struct FolderRow: View {
             if !isRenaming { toggle() }
         }
         .onHover { hovering = $0 }
-        .popover(isPresented: $showsPeek, arrowEdge: .trailing) {
-            FolderPeekPanel(folder: folder, isPresented: $showsPeek)
-                .onHover { hoveringPeek = $0 }
+        .background {
+            FolderPeekPresenter(
+                isPresented: $showsPeek,
+                folder: folder,
+                tabCount: tabCount,
+                store: store,
+                pool: pool
+            )
         }
-        // Resting on a closed folder opens its panel; leaving both the row and the panel
-        // closes it. Each change of where the pointer is restarts the wait.
-        .task(id: PeekHover(row: hovering, panel: hoveringPeek)) {
-            if hovering, !showsPeek {
-                guard !folder.isExpanded, tabCount > 0, !isRenaming, store.activeDrag == nil else { return }
-                try? await Task.sleep(for: .milliseconds(450))
-                if !Task.isCancelled, !folder.isExpanded, store.activeDrag == nil { showsPeek = true }
-            } else if showsPeek, !hovering, !hoveringPeek {
-                try? await Task.sleep(for: .milliseconds(300))
-                if !Task.isCancelled { showsPeek = false }
-            }
+        // Resting on a closed folder opens its panel. Dismissal while open is tracked in
+        // screen coordinates by FolderPeekPresenter so key-window focus on the search field
+        // never triggers a false hover-exit on the folder row.
+        .task(id: hovering) {
+            guard hovering, !showsPeek, !folder.isExpanded, tabCount > 0, !isRenaming, store.activeDrag == nil else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled, !folder.isExpanded, store.activeDrag == nil { showsPeek = true }
         }
-        .onChange(of: showsPeek) { if !showsPeek { hoveringPeek = false } }
         .focusable(!isRenaming)
         .focusEffectDisabled()
         .onKeyPress(.leftArrow) { setExpanded(false); return .handled }
@@ -1357,7 +1337,6 @@ private struct FolderRow: View {
         } message: {
             Text("Its tabs can be closed, or kept by moving them out of the folder.")
         }
-        .help(folder.name)
     }
 
     private func toggle() { setExpanded(!folder.isExpanded) }
@@ -2066,8 +2045,218 @@ private struct MenuRow: View {
     private var highlighted: Bool { hovering && isEnabled }
 }
 
-/// Arc's folder panel: a search field, then the folder's tabs, most recently used first, each
-/// with its icon, title and how long ago it was used. Click one, or press Return, to go to it.
+/// Presents Arc's arrowless floating folder peek card as a borderless child NSPanel beside the
+/// hovered folder row, floating cleanly over Chrome's web view with no popover tail or glass bleed.
+private struct FolderPeekPresenter: NSViewRepresentable {
+    @Binding var isPresented: Bool
+    let folder: Folder
+    let tabCount: Int
+    let store: BrowserStore
+    let pool: PagePool
+    @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        AnchorView()
+    }
+
+    private final class AnchorView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onDismiss = {
+            if isPresented { isPresented = false }
+        }
+        if isPresented {
+            let size = NSSize(
+                width: FolderPeekPanel.panelWidth,
+                height: FolderPeekPanel.panelHeight(forTabCount: tabCount)
+            )
+            coordinator.show(
+                from: view,
+                size: size,
+                sidebarSide: sidebarSide,
+                content: AnyView(
+                    FolderPeekPanel(folder: folder, isPresented: $isPresented)
+                        .environment(store)
+                        .environment(pool)
+                )
+            )
+        } else {
+            coordinator.close()
+        }
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.close()
+    }
+
+    @MainActor
+    final class Coordinator {
+        private var panel: FolderPeekWindow?
+        private var host: NSHostingView<AnyView>?
+        private var eventMonitor: Any?
+        private var dismissTask: Task<Void, Never>?
+        private weak var parentWindow: NSWindow?
+        private weak var anchorView: NSView?
+        private var sidebarSide: SidebarSide = .left
+        var onDismiss: (() -> Void)?
+
+        func show(from anchor: NSView, size: NSSize, sidebarSide: SidebarSide, content: AnyView) {
+            guard let parent = anchor.window else { return }
+            let isNew = (panel == nil)
+            let panel = self.panel ?? makePanel()
+            self.panel = panel
+            self.parentWindow = parent
+            self.anchorView = anchor
+            self.sidebarSide = sidebarSide
+
+            if let host {
+                host.rootView = content
+                host.frame = NSRect(origin: .zero, size: size)
+            } else {
+                let hosting = NSHostingView(rootView: content)
+                hosting.sizingOptions = []
+                hosting.frame = NSRect(origin: .zero, size: size)
+                hosting.autoresizingMask = [.width, .height]
+                panel.contentView = hosting
+                self.host = hosting
+            }
+
+            let frame = panelFrame(for: size, anchor: anchor, parent: parent, sidebarSide: sidebarSide)
+            panel.setFrame(frame, display: true)
+            panel.invalidateShadow()
+
+            if isNew || panel.parent !== parent {
+                if let oldParent = panel.parent, oldParent !== parent {
+                    oldParent.removeChildWindow(panel)
+                }
+                parent.addChildWindow(panel, ordered: .above)
+                panel.makeKeyAndOrderFront(nil)
+                installEventMonitor()
+            } else if !panel.isVisible {
+                panel.makeKeyAndOrderFront(nil)
+            }
+        }
+
+        func close() {
+            dismissTask?.cancel()
+            dismissTask = nil
+            if let eventMonitor {
+                NSEvent.removeMonitor(eventMonitor)
+                self.eventMonitor = nil
+            }
+            if let panel {
+                let wasKey = panel.isKeyWindow
+                if let parent = panel.parent {
+                    parent.removeChildWindow(panel)
+                }
+                panel.orderOut(nil)
+                if wasKey { parentWindow?.makeKey() }
+            }
+            panel = nil
+            host = nil
+            parentWindow = nil
+            anchorView = nil
+        }
+
+        private func makePanel() -> FolderPeekWindow {
+            let panel = FolderPeekWindow(
+                contentRect: NSRect(x: 0, y: 0, width: FolderPeekPanel.panelWidth, height: 200),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.level = .floating
+            panel.acceptsMouseMovedEvents = true
+            panel.hidesOnDeactivate = true
+            panel.collectionBehavior = [.transient, .ignoresCycle]
+            panel.isReleasedWhenClosed = false
+            panel.onEscape = { [weak self] in self?.onDismiss?() }
+            return panel
+        }
+
+        private func installEventMonitor() {
+            guard eventMonitor == nil else { return }
+            eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .mouseMoved]) { [weak self] event in
+                guard let self, let panel = self.panel, panel.isVisible else { return event }
+                switch event.type {
+                case .leftMouseDown, .rightMouseDown:
+                    if event.window !== panel {
+                        self.onDismiss?()
+                    }
+                case .mouseMoved:
+                    self.updateHoverDismiss(mouseScreen: NSEvent.mouseLocation)
+                default:
+                    break
+                }
+                return event
+            }
+        }
+
+        /// Keeps the floating card open while the pointer is over the folder row, the card
+        /// itself, or the narrow bridge between them; closes after 300ms once the pointer leaves.
+        private func updateHoverDismiss(mouseScreen: NSPoint) {
+            guard let panel, let parent = parentWindow, let anchor = anchorView else { return }
+            let rowScreen = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            let panelRect = panel.frame
+            let bridgeMinX = min(rowScreen.maxX, panelRect.minX) - 2
+            let bridgeMaxX = max(rowScreen.minX, panelRect.maxX) + 2
+            let bridgeRect = NSRect(
+                x: bridgeMinX,
+                y: min(rowScreen.minY, panelRect.minY),
+                width: max(0, bridgeMaxX - bridgeMinX),
+                height: max(rowScreen.maxY, panelRect.maxY) - min(rowScreen.minY, panelRect.minY)
+            )
+            let inside = rowScreen.insetBy(dx: -4, dy: -4).contains(mouseScreen)
+                || panelRect.insetBy(dx: -6, dy: -6).contains(mouseScreen)
+                || (sidebarSide == .left
+                    ? (mouseScreen.x >= rowScreen.maxX - 2 && mouseScreen.x <= panelRect.minX + 2 && bridgeRect.contains(mouseScreen))
+                    : (mouseScreen.x >= panelRect.maxX - 2 && mouseScreen.x <= rowScreen.minX + 2 && bridgeRect.contains(mouseScreen)))
+            if inside {
+                dismissTask?.cancel()
+                dismissTask = nil
+            } else if dismissTask == nil {
+                dismissTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                    self?.onDismiss?()
+                }
+            }
+        }
+
+        private func panelFrame(for size: NSSize, anchor: NSView, parent: NSWindow, sidebarSide: SidebarSide) -> NSRect {
+            let rowInWindow = anchor.convert(anchor.bounds, to: nil)
+            let rowScreen = parent.convertToScreen(rowInWindow)
+            let visible = parent.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            // Sidebar rows sit 8pt inside the sidebar edge; +14pt places the card ~6pt into the page.
+            let x: CGFloat = sidebarSide == .left
+                ? rowScreen.maxX + 14
+                : rowScreen.minX - 14 - size.width
+            // Align the hovered row ~40% down from the card's top (matching Arc), clamped on screen.
+            let desiredY = rowScreen.midY - size.height * 0.6
+            let clampedX = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
+            let clampedY = min(max(desiredY, visible.minY + 12), visible.maxY - size.height - 12)
+            return NSRect(x: clampedX, y: clampedY, width: size.width, height: size.height)
+        }
+    }
+
+    private final class FolderPeekWindow: NSPanel {
+        var onEscape: (() -> Void)?
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { false }
+        override func cancelOperation(_ sender: Any?) { onEscape?() }
+    }
+}
+
+/// Arc's folder panel: a crisp floating card with a search field and the folder's tabs, most
+/// recently used first, each with its icon, title and how long ago it was used.
 private struct FolderPeekPanel: View {
     let folder: Folder
     @Binding var isPresented: Bool
@@ -2076,24 +2265,41 @@ private struct FolderPeekPanel: View {
     @State private var highlighted = 0
     @FocusState private var searchFocused: Bool
 
+    static let panelWidth: CGFloat = 304
+    static let searchHeaderHeight: CGFloat = 45
+
+    static func listHeight(forTabCount count: Int) -> CGFloat {
+        min(max(CGFloat(count) * 45 + 12, 68), 330)
+    }
+
+    static func panelHeight(forTabCount count: Int) -> CGFloat {
+        searchHeaderHeight + listHeight(forTabCount: count)
+    }
+
     var body: some View {
+        let allCount = store.selectedSpace.map { FolderPeek.tabs(in: $0, folder: folder.id, query: "").count } ?? 0
         let tabs = store.selectedSpace.map { FolderPeek.tabs(in: $0, folder: folder.id, query: query) } ?? []
+        let listHeight = Self.listHeight(forTabCount: allCount)
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.black.opacity(0.55))
                 TextField("Search \(folder.name)…", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
+                    .foregroundStyle(.black.opacity(0.88))
                     .focused($searchFocused)
                     .onSubmit { if tabs.indices.contains(highlighted) { open(tabs[highlighted]) } }
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
-            Divider()
+            Rectangle().fill(.black.opacity(0.08)).frame(height: 1)
             if tabs.isEmpty {
                 Text(query.isEmpty ? "No tabs in this folder" : "Nothing matches “\(query)”")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 22)
+                    .font(.system(size: 12)).foregroundStyle(.black.opacity(0.5))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(height: listHeight)
             } else {
                 ScrollView {
                     VStack(spacing: 1) {
@@ -2103,17 +2309,27 @@ private struct FolderPeekPanel: View {
                                 .onTapGesture { open(tab) }
                         }
                     }
-                    .padding(5)
+                    .padding(6)
                 }
                 .scrollIndicators(.never)
-                .frame(maxHeight: 330)
+                .frame(height: listHeight)
             }
         }
-        .frame(width: 300)
+        .frame(width: Self.panelWidth, height: Self.searchHeaderHeight + listHeight)
+        .background(Color(white: 0.965))
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.black.opacity(0.1), lineWidth: 0.5)
+        }
+        .environment(\.colorScheme, .light)
         .onChange(of: query) { highlighted = 0 }
         .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, max(tabs.count - 1, 0)); return .handled }
         .onKeyPress(.upArrow) { highlighted = max(highlighted - 1, 0); return .handled }
-        .onAppear { searchFocused = true }
+        .onExitCommand { isPresented = false }
+        .onAppear {
+            DispatchQueue.main.async { searchFocused = true }
+        }
     }
 
     private func open(_ tab: BrowserTab) {
@@ -2130,14 +2346,19 @@ private struct FolderPeekRow: View {
         HStack(spacing: 10) {
             FaviconView(url: tab.url, size: 18).frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
-                Text(tab.displayTitle).font(.system(size: 13)).lineLimit(1)
-                Text(FolderPeek.age(of: tab.lastActive)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(tab.displayTitle)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.black.opacity(0.88))
+                    .lineLimit(1)
+                Text(FolderPeek.age(of: tab.lastActive))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.black.opacity(0.5))
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .frame(height: 44)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(isHighlighted ? 0.1 : 0)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(isHighlighted ? 0.075 : 0)))
         .contentShape(.rect)
     }
 }
