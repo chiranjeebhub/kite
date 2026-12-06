@@ -24,6 +24,8 @@ struct AddressEditor: View {
     @State private var suggestionBatch = Omnibox.SuggestionBatch()
     @State private var results: [OmniboxResult] = []
     @FocusState private var focused: Bool
+    /// While the field is still taking the keyboard from the page (see the task below).
+    @State private var settling = true
 
     init(url: URL?) {
         original = url?.absoluteString ?? ""
@@ -80,8 +82,30 @@ struct AddressEditor: View {
         .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
         .animation(.easeOut(duration: 0.09), value: showsResults)
         .onAppear { focused = true }
+        .task {
+            // The web page often has the keyboard, and the field's focus request loses to it (as
+            // with the command bar). Take the keyboard from the page and ask again, until the
+            // field really has it. Losing focus only closes the editor once that's settled.
+            for delay in [0, 60, 200] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                let window = store.hostWindow ?? NSApp.keyWindow
+                if window?.firstResponder is NSTextView { break }
+                window?.makeFirstResponder(nil)
+                focused = false
+                focused = true
+            }
+            // Only once the field really has the keyboard does losing it close the editor;
+            // if it never gets it, the editor stays until it's clicked into or dismissed.
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if (store.hostWindow ?? NSApp.keyWindow)?.firstResponder is NSTextView {
+                    settling = false
+                    return
+                }
+            }
+        }
         // Clicking the page, or anywhere that takes the keyboard, puts the address back.
-        .onChange(of: focused) { _, isFocused in if !isFocused { end() } }
+        .onChange(of: focused) { _, isFocused in if !isFocused, !settling { end() } }
         .onChange(of: store.selectedTab?.id) { end() }
         .onChange(of: store.selectedSpaceID) { end() }
         .onChange(of: query) {
