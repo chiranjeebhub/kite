@@ -123,7 +123,6 @@ private struct SpaceContent: View {
             FavoritesGrid(favorites: space.favorites)
             TabList(space: space)
         }
-        .padding(.top, 6)
     }
 }
 
@@ -307,7 +306,7 @@ private struct NavigationRow: View {
         let isLoading = indicator?.isLoading ?? false
         let canGoBack = indicator?.canGoBack ?? (page?.canGoBack ?? false)
         let canGoForward = indicator?.canGoForward ?? (page?.canGoForward ?? false)
-        // Shares the title bar row with the traffic lights, on their center line (20pt).
+        // Shares the title bar row with the traffic lights, on their center line (23pt).
         // In a narrow sidebar, the toggle and reload move into a "…" menu, as in Arc.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
@@ -349,10 +348,10 @@ private struct NavigationRow: View {
             }
         }
         .buttonStyle(SidebarIconButtonStyle())
-        .frame(height: 40)
-        // The toggle's glyph starts ~11pt after the last traffic light (which ends at 72pt);
+        .frame(height: 46)
+        // The toggle's glyph starts ~8pt after the last traffic light (which ends at 74pt);
         // reload aligns cleanly above the address pill's rightmost icon, matching Arc.
-        .padding(.leading, sidebarSide == .left ? 71 : 2)
+        .padding(.leading, sidebarSide == .left ? 70 : 2)
         .padding(.trailing, 2)
     }
 

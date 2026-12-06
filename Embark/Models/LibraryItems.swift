@@ -41,6 +41,86 @@ struct LibraryFile: Identifiable, Equatable, Sendable {
 
     var id: URL { url }
     var name: String { url.lastPathComponent }
+    var fileExtension: String { url.pathExtension.lowercased() }
+}
+
+/// File-type filter shown next to Search Downloads in the Library.
+enum DownloadFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case images
+    case documents
+    case videos
+    case audio
+    case archives
+    case installers
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All Files"
+        case .images: "Images"
+        case .documents: "Documents"
+        case .videos: "Videos"
+        case .audio: "Audio"
+        case .archives: "Archives"
+        case .installers: "Installers"
+        case .other: "Other"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: "tray.full"
+        case .images: "photo"
+        case .documents: "doc.text"
+        case .videos: "film"
+        case .audio: "waveform"
+        case .archives: "archivebox"
+        case .installers: "shippingbox"
+        case .other: "doc"
+        }
+    }
+
+    private static let imageExts: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "avif", "tiff", "tif", "bmp", "ico", "raw",
+    ]
+    private static let documentExts: Set<String> = [
+        "pdf", "doc", "docx", "txt", "md", "rtf", "pages", "xls", "xlsx", "csv", "ppt", "pptx", "key", "numbers", "epub",
+    ]
+    private static let videoExts: Set<String> = [
+        "mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "flv", "ts",
+    ]
+    private static let audioExts: Set<String> = [
+        "mp3", "m4a", "wav", "flac", "aac", "ogg", "aiff", "wma", "opus",
+    ]
+    private static let archiveExts: Set<String> = [
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst",
+    ]
+    private static let installerExts: Set<String> = [
+        "dmg", "pkg", "app", "iso", "mpkg", "ipa", "apk",
+    ]
+    private static let knownExts: Set<String> = imageExts
+        .union(documentExts)
+        .union(videoExts)
+        .union(audioExts)
+        .union(archiveExts)
+        .union(installerExts)
+
+    func matches(_ file: LibraryFile) -> Bool {
+        let ext = file.fileExtension
+        switch self {
+        case .all: return true
+        case .images: return Self.imageExts.contains(ext)
+        case .documents: return Self.documentExts.contains(ext)
+        case .videos: return Self.videoExts.contains(ext)
+        case .audio: return Self.audioExts.contains(ext)
+        case .archives: return Self.archiveExts.contains(ext)
+        case .installers: return Self.installerExts.contains(ext)
+        case .other: return !Self.knownExts.contains(ext)
+        }
+    }
 }
 
 enum LibraryFiles {

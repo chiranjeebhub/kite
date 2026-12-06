@@ -8,8 +8,10 @@ struct LibraryPanel: View {
     @Environment(BrowserStore.self) private var store
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
     @State private var query = ""
+    @State private var downloadFilter: DownloadFilter = .all
 
-    static let railWidth: CGFloat = 92
+    /// Symmetrically frames the traffic lights (12pt left + 62pt lights + 12pt right), matching Arc.
+    static let railWidth: CGFloat = 86
     /// The sidebar is at least this wide while the Library shows (matching Arc's Library width).
     static let minWidth: CGFloat = 400
 
@@ -18,11 +20,16 @@ struct LibraryPanel: View {
             LibraryRail()
             Rectangle().fill(.primary.opacity(0.08)).frame(width: 1).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 10) {
-                SearchField(prompt: store.librarySection.searchPrompt, text: $query)
+                HStack(spacing: 8) {
+                    SearchField(prompt: store.librarySection.searchPrompt, text: $query)
+                    if store.librarySection == .downloads {
+                        DownloadFilterMenu(filter: $downloadFilter)
+                    }
+                }
                 Group {
                     switch store.librarySection {
                     case .notes: LibraryNotesList(query: query)
-                    case .downloads: LibraryDownloadsList(query: query)
+                    case .downloads: LibraryDownloadsList(query: query, filter: $downloadFilter)
                     // Spaces takes over the window instead (see LibrarySpacesWindow).
                     case .spaces: Color.clear
                     case .archived: LibraryArchivedList(query: query)
@@ -31,9 +38,13 @@ struct LibraryPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .padding(.horizontal, 10)
-            .padding(.top, 8)
+            // Centers the 36pt search/filter row on Chrome's traffic lights (midY = 23pt).
+            .padding(.top, 5)
         }
-        .onChange(of: store.librarySection) { query = "" }
+        .onChange(of: store.librarySection) {
+            query = ""
+            downloadFilter = .all
+        }
         .onExitCommand { withAnimation(.snappy(duration: 0.2)) { store.isLibraryOpen = false } }
     }
 
@@ -77,6 +88,54 @@ struct LibraryPanel: View {
             .padding(.horizontal, 12)
             .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.sidebarItem(colorScheme)))
+        }
+    }
+
+    /// Arc-style Filter pill beside Search Downloads: filters the Downloads list by file type.
+    private struct DownloadFilterMenu: View {
+        @Binding var filter: DownloadFilter
+        @Environment(\.colorScheme) private var colorScheme
+        @State private var hovering = false
+
+        var body: some View {
+            Menu {
+                Picker("Filter Downloads", selection: $filter) {
+                    Label(DownloadFilter.all.title, systemImage: DownloadFilter.all.symbol)
+                        .tag(DownloadFilter.all)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Picker("File Type", selection: $filter) {
+                    ForEach(DownloadFilter.allCases.filter { $0 != .all }) { kind in
+                        Label(kind.title, systemImage: kind.symbol).tag(kind)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .font(.system(size: 14, weight: .medium))
+                    Text(filter == .all ? "Filter" : filter.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.primary.opacity(filter == .all ? 0.78 : 0.95))
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(filter != .all || hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
+                )
+                .contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { hovering = $0 }
+            .help("Filter Downloads")
         }
     }
 }
@@ -138,7 +197,7 @@ struct LibrarySpacesWindow: View {
 
     fileprivate static let board = "library-spaces-board"
 
-    private static let cardWidth: CGFloat = 240
+    private static let cardWidth: CGFloat = 260
     private static let cardSpacing: CGFloat = 20
 
     var body: some View {
@@ -291,13 +350,22 @@ private struct SpaceCard: View {
     @Environment(\.colorScheme) private var systemScheme
     @State private var editing: SpaceEdit?
     @State private var confirmsDelete = false
+    @State private var hoveringHeader = false
+    @State private var hoveringIcon = false
+    @State private var hoveringProfile = false
     @State private var hoveringTheme = false
     @State private var hoveringMenu = false
+    @State private var showsIconPicker = false
+    @State private var showsThemePicker = false
+    @State private var showsNewProfile = false
+    @State private var isRenaming = false
+    @State private var draftName = ""
+    @FocusState private var nameFocused: Bool
 
-    /// Dragging the card's name or its handle moves the card. Measured in the window, so the
+    /// Dragging the card's header or its handle moves the card. Measured in the window, so the
     /// card moving under the pointer doesn't feed back into the drag.
     private var moveGesture: some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .onChanged { onDragChanged($0.translation) }
             .onEnded { _ in onDragEnded() }
     }
@@ -344,33 +412,171 @@ private struct SpaceCard: View {
         .contextMenu { SpaceMenuItems(space: space, editing: $editing, confirmsDelete: $confirmsDelete, showsManageSpaces: false) }
     }
 
-    private var header: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 8) {
-                SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
-                Text(space.name).lineLimit(1).fontWeight(.semibold)
-                Spacer(minLength: 0)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(.rect)
-            .onTapGesture { open(tab: nil) }
-            .gesture(moveGesture)
-
-            Button { editing = .theme } label: {
-                Image(systemName: "paintbrush.pointed.fill").font(.system(size: 12))
+    @ViewBuilder private var header: some View {
+        let profile = store.profile(for: space)
+        let showHeaderChrome = hoveringHeader || isRenaming || showsIconPicker || showsThemePicker || showsNewProfile
+        HStack(spacing: 6) {
+            // Space icon button: dashed square appears on hover; click opens Emoji/Icon picker below.
+            Button { showsIconPicker = true } label: {
+                SpaceIconView(icon: space.icon, name: space.name, size: 14)
                     .frame(width: 26, height: 26)
-                    .background(hoveringTheme ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 6, style: .continuous))
+                    .background {
+                        if showHeaderChrome {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(hoveringIcon || showsIconPicker ? Color.primary.opacity(0.08) : .clear)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                                }
+                        }
+                    }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringIcon = $0 }
+            .help("Change Space Icon")
+            .popover(isPresented: $showsIconPicker, arrowEdge: .bottom) {
+                IconPicker(icon: Binding(get: { store.spaces.first { $0.id == space.id }?.icon },
+                                         set: { store.setIcon($0, for: space.id) }),
+                           name: space.name, accent: space.accent)
+            }
+
+            // Space name: click to rename inline (matching Arc), drag to reorder the card.
+            Group {
+                if isRenaming {
+                    TextField("Space name", text: $draftName)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.primary.opacity(0.14)))
+                        .focused($nameFocused)
+                        .onSubmit { commitRename() }
+                        .onExitCommand { cancelRename() }
+                        .onChange(of: nameFocused) {
+                            if !nameFocused && isRenaming { commitRename() }
+                        }
+                } else {
+                    Text(space.name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                        .onTapGesture { beginRename() }
+                        .gesture(moveGesture)
+                }
+            }
+            .frame(minWidth: 36, maxWidth: .infinity, alignment: .leading)
+
+            // Profile selector pill: lists profiles with checkmark + "New Profile…", matching Arc.
+            Menu {
+                Picker("Profile", selection: Binding(get: { space.profileID }, set: { id in
+                    for page in store.setProfile(id, for: space.id) { pool.close(page) }
+                })) {
+                    ForEach(store.profiles.filter { $0.isPrivate != true }) { item in
+                        Text(item.name).tag(item.id)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Button("New Profile…") { showsNewProfile = true }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "face.smiling.inverse")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.primary.opacity(0.85))
+                    Text(profile?.name ?? "Default")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .foregroundStyle(.primary.opacity(hoveringProfile ? 0.95 : 0.72))
+                .padding(.leading, 5)
+                .padding(.trailing, 8)
+                .frame(height: 22)
+                .background(
+                    Capsule().fill(scheme == .dark
+                        ? Color.black.opacity(hoveringProfile ? 0.42 : 0.24)
+                        : Color.primary.opacity(hoveringProfile ? 0.16 : 0.1))
+                )
+                .contentShape(.capsule)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: 96)
+            .onHover { hoveringProfile = $0 }
+            .help("Set Profile")
+            .popover(isPresented: $showsNewProfile, arrowEdge: .bottom) {
+                NewProfilePopover { name in
+                    let created = store.addProfile(name: name)
+                    for page in store.setProfile(created.id, for: space.id) { pool.close(page) }
+                    showsNewProfile = false
+                }
+            }
+
+            // Edit Theme paintbrush button: opens ThemePicker beside the card.
+            Button { showsThemePicker = true } label: {
+                Image(systemName: "paintbrush.pointed.fill").font(.system(size: 12))
+                    .foregroundStyle(.primary.opacity(hoveringTheme || showsThemePicker ? 0.95 : 0.65))
+                    .frame(width: 26, height: 26)
+                    .background(hoveringTheme || showsThemePicker ? Color.primary.opacity(0.14) : .clear,
+                                in: .rect(cornerRadius: 6, style: .continuous))
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .onHover { hoveringTheme = $0 }
             .help("Edit Theme Color")
+            .popover(isPresented: $showsThemePicker, arrowEdge: .trailing) {
+                ThemePicker(theme: Binding(get: { store.spaces.first { $0.id == space.id }?.resolvedTheme ?? space.resolvedTheme },
+                                           set: { theme in store.updateSpace(space.id) { $0.theme = theme } }))
+                    .padding(14)
+            }
+        }
+        .foregroundStyle(.primary.opacity(0.65))
+        .padding(.horizontal, 4)
+        .frame(height: 36)
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(.primary.opacity(showHeaderChrome ? 0.08 : 0))
+        }
+        .animation(.easeOut(duration: 0.12), value: showHeaderChrome)
+        .onHover { hoveringHeader = $0 }
+        // Bridge actions triggered from the ⋯ / right-click SpaceMenuItems to the inline controls.
+        .onChange(of: editing) {
+            guard let edit = editing else { return }
+            editing = nil
+            switch edit {
+            case .icon: showsIconPicker = true
+            case .rename: beginRename()
+            case .theme: showsThemePicker = true
+            }
         }
         .spaceEditing(space, editing: $editing, confirmsDelete: $confirmsDelete, arrowEdge: .trailing)
-        .foregroundStyle(.primary.opacity(0.55))
-        .padding(.leading, 9)
-        .padding(.trailing, 5)
-        .frame(height: TabListLayout.rowHeight)
+        .padding(.bottom, 2)
+    }
+
+    private func beginRename() {
+        draftName = space.name
+        isRenaming = true
+        DispatchQueue.main.async { nameFocused = true }
+    }
+
+    private func commitRename() {
+        let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        isRenaming = false
+        nameFocused = false
+        guard !trimmed.isEmpty, trimmed != space.name else { return }
+        store.updateSpace(space.id) { $0.name = trimmed }
+    }
+
+    private func cancelRename() {
+        isRenaming = false
+        nameFocused = false
     }
 
     private var footer: some View {
@@ -708,23 +914,75 @@ private struct LibraryNoteRow: View {
     }
 }
 
+/// Compact popover for creating a new profile right from a Space card's profile pill.
+private struct NewProfilePopover: View {
+    let onCreate: (String) -> Void
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("New Profile")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                TextField("Profile name", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
+                    .focused($focused)
+                    .onSubmit(submit)
+                Button("Create", action: submit)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(trimmed.isEmpty)
+            }
+        }
+        .padding(14)
+        .frame(width: 240)
+        .onAppear { focused = true }
+    }
+
+    private func submit() {
+        guard !trimmed.isEmpty else { return }
+        onCreate(trimmed)
+    }
+}
+
 /// Downloads in progress, then what's in the Downloads folder.
 private struct LibraryDownloadsList: View {
     let query: String
+    @Binding var filter: DownloadFilter
     @Environment(PagePool.self) private var pool
     @State private var files: [LibraryFile] = []
     @State private var loaded = false
 
     var body: some View {
         let active = pool.activeDownloads
-        let shown = files.filter { LibraryGroups.matches($0.name, query: query) }
+        let shown = files.filter { filter.matches($0) && LibraryGroups.matches($0.name, query: query) }
         VStack(alignment: .leading, spacing: 4) {
             if !active.isEmpty {
                 VStack(spacing: 2) { ForEach(active) { DownloadRow(download: $0) } }
             }
             if shown.isEmpty && active.isEmpty && loaded {
-                LibraryEmpty(symbol: "arrow.down.circle", title: "No Downloads",
-                             detail: query.isEmpty ? "Files you download show up here." : "Nothing matches “\(query)”.")
+                VStack(spacing: 10) {
+                    LibraryEmpty(
+                        symbol: filter == .all ? "arrow.down.circle" : filter.symbol,
+                        title: filter == .all ? "No Downloads" : "No \(filter.title)",
+                        detail: !query.isEmpty
+                            ? "Nothing matches “\(query)”."
+                            : filter == .all
+                                ? "Files you download show up here."
+                                : "No \(filter.title.lowercased()) found in Downloads."
+                    )
+                    if filter != .all {
+                        Button("Clear Filter") { filter = .all }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 LibraryGroupedList(groups: LibraryGroups.grouped(shown) { $0.modified }) { LibraryFileRow(file: $0) }
             }

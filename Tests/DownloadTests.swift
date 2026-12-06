@@ -48,4 +48,22 @@ struct DownloadTests {
         download.state = .complete
         #expect(download.status == Download.bytes(2_000_000))
     }
+
+    @Test func downloadFilterMatchesFileTypes() {
+        let photo = LibraryFile(url: folder.appending(path: "IMG_001.JPEG"), modified: .now)
+        let pdf = LibraryFile(url: folder.appending(path: "Invoice.pdf"), modified: .now)
+        let dmg = LibraryFile(url: folder.appending(path: "Kite-0.2.2.dmg"), modified: .now)
+        let archive = LibraryFile(url: folder.appending(path: "backup.tar.gz"), modified: .now)
+        let other = LibraryFile(url: folder.appending(path: "notes.custom"), modified: .now)
+
+        #expect(DownloadFilter.all.matches(photo))
+        #expect(DownloadFilter.all.matches(other))
+        #expect(DownloadFilter.images.matches(photo))
+        #expect(!DownloadFilter.images.matches(pdf))
+        #expect(DownloadFilter.documents.matches(pdf))
+        #expect(DownloadFilter.installers.matches(dmg))
+        #expect(DownloadFilter.archives.matches(archive))
+        #expect(DownloadFilter.other.matches(other))
+        #expect(!DownloadFilter.other.matches(photo))
+    }
 }
