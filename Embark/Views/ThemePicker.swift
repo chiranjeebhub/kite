@@ -32,6 +32,7 @@ struct ThemeBackground: View {
                 Grain.image.resizable(resizingMode: .tile).opacity(theme.grain * 0.3)
             }
         }
+        .allowsHitTesting(false)
     }
 
     /// How much of the plain window color lies over the blurred desktop.
@@ -50,8 +51,14 @@ struct ThemeBackground: View {
 /// The desktop behind the window, blurred (what makes a sidebar see-through on macOS). It
 /// stays see-through when the window isn't the front one, as Arc's does.
 private struct WindowBlur: NSViewRepresentable {
+    final class BackdropView: NSVisualEffectView {
+        // Pure visual backdrop: never intercept clicks or accessibility hits from views above it.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func accessibilityHitTest(_ point: NSPoint) -> Any? { nil }
+    }
+
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = BackdropView()
         view.material = .sidebar
         view.blendingMode = .behindWindow
         view.state = .active

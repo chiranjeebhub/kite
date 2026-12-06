@@ -10,8 +10,8 @@ struct LibraryPanel: View {
     @State private var query = ""
 
     static let railWidth: CGFloat = 92
-    /// The sidebar is at least this wide while the Library shows.
-    static let minWidth: CGFloat = 360
+    /// The sidebar is at least this wide while the Library shows (matching Arc's Library width).
+    static let minWidth: CGFloat = 400
 
     var body: some View {
         HStack(spacing: 0) {
@@ -291,6 +291,8 @@ private struct SpaceCard: View {
     @Environment(\.colorScheme) private var systemScheme
     @State private var editing: SpaceEdit?
     @State private var confirmsDelete = false
+    @State private var hoveringTheme = false
+    @State private var hoveringMenu = false
 
     /// Dragging the card's name or its handle moves the card. Measured in the window, so the
     /// card moving under the pointer doesn't feed back into the drag.
@@ -343,24 +345,32 @@ private struct SpaceCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
-            Text(space.name).lineLimit(1).fontWeight(.semibold)
-            Spacer(minLength: 0)
+        HStack(spacing: 4) {
+            HStack(spacing: 8) {
+                SpaceIconView(icon: space.icon, name: space.name, size: 14).frame(width: 18)
+                Text(space.name).lineLimit(1).fontWeight(.semibold)
+                Spacer(minLength: 0)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(.rect)
+            .onTapGesture { open(tab: nil) }
+            .gesture(moveGesture)
+
             Button { editing = .theme } label: {
                 Image(systemName: "paintbrush.pointed.fill").font(.system(size: 12))
-                    .frame(width: 24, height: 24).contentShape(.rect)
+                    .frame(width: 26, height: 26)
+                    .background(hoveringTheme ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 6, style: .continuous))
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .onHover { hoveringTheme = $0 }
             .help("Edit Theme Color")
         }
-        .spaceEditing(space, editing: $editing, confirmsDelete: $confirmsDelete, arrowEdge: .bottom)
+        .spaceEditing(space, editing: $editing, confirmsDelete: $confirmsDelete, arrowEdge: .trailing)
         .foregroundStyle(.primary.opacity(0.55))
-        .padding(.horizontal, 9)
+        .padding(.leading, 9)
+        .padding(.trailing, 5)
         .frame(height: TabListLayout.rowHeight)
-        .contentShape(.rect)
-        .onTapGesture { open(tab: nil) }
-        .gesture(moveGesture)
     }
 
     private var footer: some View {
@@ -371,16 +381,20 @@ private struct SpaceCard: View {
                 .help("Drag to reorder")
             Spacer()
             Menu {
-                Button("Open Space") { open(tab: nil) }
-                Divider()
                 SpaceMenuItems(space: space, editing: $editing, confirmsDelete: $confirmsDelete, showsManageSpaces: false)
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 26, height: 26).contentShape(.rect)
+                Image(systemName: "ellipsis").font(.system(size: 14))
+                    .frame(width: 28, height: 26)
+                    .background(hoveringMenu ? Color.primary.opacity(0.12) : Color.primary.opacity(0.05),
+                                in: .rect(cornerRadius: 7, style: .continuous))
+                    .contentShape(.rect)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .onHover { hoveringMenu = $0 }
+            .help("Space Options")
         }
         .foregroundStyle(.primary.opacity(0.6))
         .padding(.horizontal, 6)
