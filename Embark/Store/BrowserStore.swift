@@ -240,6 +240,15 @@ final class BrowserStore {
         return tab
     }
 
+    /// A new tab at the bottom of the list that isn't switched to: a link opened in the
+    /// background (⌘-click), as in Arc.
+    @discardableResult
+    func openTabInBackground(_ url: URL, title: String? = nil) -> BrowserTab {
+        let tab = BrowserTab(title: title ?? url.host() ?? url.absoluteString, url: url)
+        mutateSelectedSpace { $0.tabs.append(tab) }
+        return tab
+    }
+
     /// A new, empty note at the bottom of the tab list, where new tabs go, ready to type in.
     func newNote() {
         let tab = BrowserTab.newNote()
