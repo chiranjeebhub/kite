@@ -234,17 +234,17 @@ final class BrowserStore {
     func openTab(_ url: URL, title: String? = nil) -> BrowserTab {
         let tab = BrowserTab(title: title ?? url.host() ?? url.absoluteString, url: url)
         mutateSelectedSpace { space in
-            space.tabs.insert(tab, at: 0)
+            space.tabs.append(tab)
             space.selectedTabID = tab.id
         }
         return tab
     }
 
-    /// A new, empty note at the top of the tab list, ready to type in.
+    /// A new, empty note at the bottom of the tab list, where new tabs go, ready to type in.
     func newNote() {
         let tab = BrowserTab.newNote()
         mutateSelectedSpace { space in
-            space.tabs.insert(tab, at: 0)
+            space.tabs.append(tab)
             space.selectedTabID = tab.id
         }
     }
@@ -257,12 +257,12 @@ final class BrowserStore {
         spaces.lazy.compactMap { $0.tabs.first { $0.id == id && $0.isNote } }.first
     }
 
-    /// A new note at the top of the current space's tabs, without switching to it: for the
+    /// A new note at the bottom of the current space's tabs, without switching to it: for the
     /// Library's Notes, which shows it beside the list.
     @discardableResult
     func addNote() -> BrowserTab.ID {
         let tab = BrowserTab.newNote()
-        mutateSelectedSpace { $0.tabs.insert(tab, at: 0) }
+        mutateSelectedSpace { $0.tabs.append(tab) }
         return tab.id
     }
 
@@ -429,7 +429,12 @@ final class BrowserStore {
             let closed = space.tabs.remove(at: i)
             space.recentlyClosed = Array(((space.recentlyClosed ?? []) + [closed]).suffix(Self.recentlyClosedLimit))
             if space.selectedTabID == id {
-                space.selectedTabID = otherPane ?? (space.tabs.indices.contains(i) ? space.tabs[i].id : space.tabs.last?.id)
+                // As in Arc: the tab just below it in the list of today's tabs, or the one above
+                // when it was the last. Never a pinned tab in a folder, which sits elsewhere in
+                // the sidebar (and may be unloaded); with no tabs left, the new tab page.
+                let loose = space.tabs.indices.filter { space.tabs[$0].folderID == nil }
+                let neighbor = loose.first { $0 >= i } ?? loose.last
+                space.selectedTabID = otherPane ?? neighbor.map { space.tabs[$0].id }
             }
         }
         removeFromSplit(id)
@@ -732,7 +737,7 @@ final class BrowserStore {
         if let title, !title.isEmpty { tab.title = title }
         if let url { tab.url = url }
         mutateSelectedSpace { space in
-            space.tabs.insert(tab, at: 0)
+            space.tabs.append(tab)
             space.selectedTabID = tab.id
         }
     }
@@ -741,7 +746,7 @@ final class BrowserStore {
     func adoptTab(_ tab: BrowserTab, into spaceID: Space.ID) {
         selectSpace(spaceID)
         mutateSelectedSpace { space in
-            space.tabs.insert(tab, at: 0)
+            space.tabs.append(tab)
             space.selectedTabID = tab.id
         }
     }

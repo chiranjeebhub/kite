@@ -939,7 +939,7 @@ private struct WindowButtons: NSViewRepresentable {
 /// AppKit lays its buttons out again on resizes, focus changes and title bar updates, so moving
 /// them doesn't stick (and they come apart). These match the system ones: 14pt, 23pt apart,
 /// symbols on hover, grey when the window isn't active, and the same actions.
-private struct CardTrafficLights: View {
+struct CardTrafficLights: View {
     @Environment(\.controlActiveState) private var activeState
     @State private var window: NSWindow?
     @State private var hovering = false

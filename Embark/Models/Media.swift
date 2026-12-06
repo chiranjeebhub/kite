@@ -105,8 +105,12 @@ enum MediaScript {
           };
           const report = () => {
             timer = 0;
-            const playing = all().filter((e) => !e.paused && !e.ended && audible(e));
-            const e = playing.includes(last) ? last : (playing[0] || (alive(last) ? last : null));
+            // Really playing: started, or with data to start. A page loaded in the background
+            // (a preloaded favorite) has its media's loading put off until it's shown; it says
+            // it isn't paused, but nothing plays.
+            const started = (e) => e.currentTime > 0 || e.readyState > 2;
+            const playing = all().filter((e) => !e.paused && !e.ended && started(e) && audible(e));
+            const e = playing.includes(last) ? last : (playing[0] || (alive(last) && started(last) ? last : null));
             last = e;
             syncMetaPoll();
             let m = { active: false };
