@@ -955,6 +955,8 @@ private struct LibraryDownloadsList: View {
     @Environment(PagePool.self) private var pool
     @State private var files: [LibraryFile] = []
     @State private var loaded = false
+    /// macOS refused Kite the Downloads folder.
+    @State private var blocked = false
 
     var body: some View {
         let active = pool.activeDownloads
@@ -963,7 +965,25 @@ private struct LibraryDownloadsList: View {
             if !active.isEmpty {
                 VStack(spacing: 2) { ForEach(active) { DownloadRow(download: $0) } }
             }
-            if shown.isEmpty && active.isEmpty && loaded {
+            if blocked && active.isEmpty {
+                // Not "No Downloads": the files are there, Kite just isn't allowed to list them.
+                VStack(spacing: 10) {
+                    LibraryEmpty(
+                        symbol: "lock",
+                        title: "Kite Can’t See Your Downloads",
+                        detail: "Allow access to the Downloads folder under Files & Folders in Privacy & Security settings."
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Privacy Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if shown.isEmpty && active.isEmpty && loaded {
                 VStack(spacing: 10) {
                     LibraryEmpty(
                         symbol: filter == .all ? "arrow.down.circle" : filter.symbol,
@@ -990,7 +1010,9 @@ private struct LibraryDownloadsList: View {
         }
         // Listed again whenever a download starts or finishes.
         .task(id: "\(pool.downloadStartCount)-\(active.count)") {
-            files = await loadFiles(in: [PagePool.downloadsFolder])
+            let folder = PagePool.downloadsFolder
+            files = await loadFiles(in: [folder])
+            blocked = files.isEmpty ? await Task.detached { LibraryFiles.isBlocked(folder) }.value : false
             loaded = true
         }
     }

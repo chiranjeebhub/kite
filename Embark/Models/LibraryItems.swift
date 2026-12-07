@@ -143,6 +143,19 @@ enum LibraryFiles {
         return Array(files.sorted { $0.modified > $1.modified }.prefix(limit))
     }
 
+    /// False when the folder is there but can't be listed: macOS asks before an app reads
+    /// Downloads, and a "Don't Allow" leaves it unreadable.
+    static func isBlocked(_ folder: URL) -> Bool {
+        do {
+            _ = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+            return false
+        } catch let error as CocoaError {
+            return error.code == .fileReadNoPermission
+        } catch {
+            return false
+        }
+    }
+
     private static let unfinishedExtensions: Set<String> = ["crdownload", "download", "part"]
 }
 
