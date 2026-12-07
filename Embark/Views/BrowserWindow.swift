@@ -943,8 +943,15 @@ struct CardTrafficLights: View {
     @Environment(\.controlActiveState) private var activeState
     @State private var window: NSWindow?
     @State private var hovering = false
+    @State private var isFullScreen = false
 
     var body: some View {
+        // A full-screen window has none: the system's come down with the menu bar.
+        lights.opacity(isFullScreen ? 0 : 1).allowsHitTesting(!isFullScreen)
+            .readingWindowFullScreen($isFullScreen)
+    }
+
+    private var lights: some View {
         HStack(spacing: 9) {
             light(Color(red: 1, green: 0.37, blue: 0.34), symbol: "xmark", help: "Close") { window?.performClose(nil) }
             light(Color(red: 1, green: 0.74, blue: 0.18), symbol: "minus", help: "Minimize") { window?.miniaturize(nil) }
@@ -991,6 +998,50 @@ private struct WindowReader: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         guard window !== view.window else { return }
         DispatchQueue.main.async { if window !== view.window { window = view.window } }
+    }
+}
+
+/// Tells a view whether its window is in macOS full screen, where the window has no traffic
+/// lights: it changes as the transition starts, so what makes room for them moves along with it.
+private struct FullScreenProbe: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView() }
+
+    func updateNSView(_ view: ProbeView, context: Context) { view.onChange = onChange }
+
+    final class ProbeView: NSView {
+        var onChange: ((Bool) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            guard let window else { return }
+            report(window.styleMask.contains(.fullScreen))
+            center.addObserver(self, selector: #selector(entering), name: NSWindow.willEnterFullScreenNotification, object: window)
+            center.addObserver(self, selector: #selector(leaving), name: NSWindow.willExitFullScreenNotification, object: window)
+            // A transition macOS gave up on leaves the window as it was.
+            center.addObserver(self, selector: #selector(settled), name: NSWindow.didEnterFullScreenNotification, object: window)
+            center.addObserver(self, selector: #selector(settled), name: NSWindow.didExitFullScreenNotification, object: window)
+        }
+
+        @objc private func entering() { report(true) }
+        @objc private func leaving() { report(false) }
+        @objc private func settled() { report(window?.styleMask.contains(.fullScreen) ?? false) }
+
+        private func report(_ isFullScreen: Bool) {
+            DispatchQueue.main.async { [weak self] in self?.onChange?(isFullScreen) }
+        }
+    }
+}
+
+extension View {
+    /// Keeps `isFullScreen` on whether this view's window is in macOS full screen.
+    func readingWindowFullScreen(_ isFullScreen: Binding<Bool>) -> some View {
+        background(FullScreenProbe { value in
+            if isFullScreen.wrappedValue != value { withAnimation(.snappy(duration: 0.25)) { isFullScreen.wrappedValue = value } }
+        })
     }
 }
 

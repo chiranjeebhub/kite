@@ -298,6 +298,7 @@ private struct NavigationRow: View {
     @AppStorage(PreferenceKey.sidebarSide) private var sidebarSide = SidebarSide.left
 
     @State private var reloadSpins = 0
+    @State private var isFullScreen = false
 
     var body: some View {
         let selectedID = store.selectedTab?.id
@@ -351,8 +352,10 @@ private struct NavigationRow: View {
         .frame(height: 46)
         // The toggle's glyph starts ~8pt after the last traffic light (which ends at 74pt);
         // reload aligns cleanly above the address pill's rightmost icon, matching Arc.
-        .padding(.leading, sidebarSide == .left ? 70 : 2)
+        // A full-screen window has no traffic lights: the toggle takes their place, as in Arc.
+        .padding(.leading, sidebarSide == .left && !isFullScreen ? 70 : 2)
         .padding(.trailing, 2)
+        .readingWindowFullScreen($isFullScreen)
     }
 
     private func toggleSidebar() {
