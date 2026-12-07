@@ -1739,18 +1739,12 @@ private struct BottomBar: View {
                 // In from the sidebar's edge, so its tile (and the menu's arrow) clear it.
                 .padding(.trailing, Self.plusTrailingInset)
             }
-            // When the glyphs don't fit, the other spaces shrink to dots, as in Arc.
+            // Every space's icon while they fit, closing up before giving up: only when even
+            // side by side they don't fit do the other spaces shrink to dots, as in Arc.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    // The active marker moves across during a swipe.
-                    let progress = store.swipeProgress
-                    let neighbor = store.neighborSpace(towardProgress: progress)?.id
-                    ForEach(store.spaces) { space in
-                        SpaceGlyph(space: space,
-                                   activeAmount: space.id == store.selectedSpaceID ? 1 - abs(progress)
-                                       : space.id == neighbor ? abs(progress) : 0)
-                    }
-                }
+                glyphs(spacing: 8, width: 30)
+                glyphs(spacing: 3, width: 30)
+                glyphs(spacing: 0, width: 26)
                 HStack(spacing: 2) {
                     ForEach(store.spaces) { space in
                         if space.id == store.selectedSpaceID {
@@ -1797,6 +1791,20 @@ private struct BottomBar: View {
         }
         // Line the outer glyphs up with the side margins.
         .padding(.horizontal, -5)
+    }
+
+    private func glyphs(spacing: CGFloat, width: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            // The active marker moves across during a swipe.
+            let progress = store.swipeProgress
+            let neighbor = store.neighborSpace(towardProgress: progress)?.id
+            ForEach(store.spaces) { space in
+                SpaceGlyph(space: space,
+                           activeAmount: space.id == store.selectedSpaceID ? 1 - abs(progress)
+                               : space.id == neighbor ? abs(progress) : 0,
+                           width: width)
+            }
+        }
     }
 }
 
@@ -1892,6 +1900,8 @@ private struct SpaceGlyph: View {
     let space: Space
     /// 1 for the active space; between 0 and 1 while a swipe moves to or from it.
     let activeAmount: CGFloat
+    /// Narrower when the bar is short of room for every space.
+    var width: CGFloat = 30
     @Environment(BrowserStore.self) private var store
     @State private var hovering = false
     @State private var editing: SpaceEdit?
@@ -1909,7 +1919,7 @@ private struct SpaceGlyph: View {
                 glyph.foregroundStyle(.primary.opacity(hovering ? 0.65 : 0.35)).opacity(1 - activeAmount)
                 glyph.foregroundStyle(.primary).opacity(activeAmount)
             }
-            .frame(width: 30, height: 28)
+            .frame(width: width, height: 28)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

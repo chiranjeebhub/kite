@@ -12,6 +12,8 @@ struct LibraryPanel: View {
 
     /// Symmetrically frames the traffic lights (12pt left + 62pt lights + 12pt right), matching Arc.
     static let railWidth: CGFloat = 86
+    /// The search field and the filter beside it.
+    static let headerHeight: CGFloat = 28
     /// The sidebar is at least this wide while the Library shows (matching Arc's Library width).
     static let minWidth: CGFloat = 400
 
@@ -39,8 +41,9 @@ struct LibraryPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .padding(.horizontal, 10)
-            // Centers the 36pt search/filter row on Chrome's traffic lights (midY = 23pt).
-            .padding(.top, 5)
+            // The search row's top edge is the page card's, beside it (10pt down), and at 28pt
+            // tall its middle is within a point of the traffic lights' (23pt).
+            .padding(.top, 10)
         }
         .onChange(of: store.librarySection) {
             query = ""
@@ -60,7 +63,9 @@ struct LibraryPanel: View {
             Button(action: action) {
                 VStack(spacing: 6) {
                     Image(systemName: section.symbol).font(.system(size: 19)).frame(height: 24)
-                    Text(section.title).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    // Sized so the longest ("Archived Tabs") sits inside the button with room at its sides.
+                    Text(section.title).font(.system(size: 10.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 4)
                 }
                 .foregroundStyle(.primary.opacity(isSelected ? 1 : 0.7))
                 .frame(maxWidth: .infinity)
@@ -86,9 +91,9 @@ struct LibraryPanel: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.primary.opacity(0.5))
                 TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13))
             }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.sidebarItem(colorScheme)))
+            .padding(.horizontal, 10)
+            .frame(height: LibraryPanel.headerHeight)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.sidebarItem(colorScheme)))
         }
     }
 
@@ -120,10 +125,10 @@ struct LibraryPanel: View {
                         .lineLimit(1)
                 }
                 .foregroundStyle(.primary.opacity(filter == .all ? 0.78 : 0.95))
-                .padding(.horizontal, 12)
-                .frame(height: 36)
+                .padding(.horizontal, 10)
+                .frame(height: LibraryPanel.headerHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(filter != .all || hovering ? Color.hoveredRow(colorScheme) : Color.sidebarItem(colorScheme))
                 )
                 .contentShape(.rect)

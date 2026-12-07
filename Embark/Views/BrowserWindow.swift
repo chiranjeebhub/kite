@@ -1045,6 +1045,18 @@ extension View {
     }
 }
 
+/// Opens Kite's other windows (History, a private window, another browser window) by id.
+extension OpenWindowAction {
+    /// Set by a host without SwiftUI's window scenes (the Chromium shell), which opens these
+    /// windows itself; false for an id it doesn't know.
+    @MainActor static var hostOpensWindow: ((String) -> Bool)?
+
+    @MainActor
+    func open(_ id: String) {
+        if Self.hostOpensWindow?(id) != true { callAsFunction(id: id) }
+    }
+}
+
 /// Whether a menu (a context menu, a pop-up menu, or the menu bar) is open in this app.
 @MainActor enum MenuTracking {
     private(set) static var isTracking = false

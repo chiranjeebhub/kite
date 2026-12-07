@@ -81,7 +81,7 @@ struct LittleWindow: View {
             // No browser window is open: open one on that space.
             store.adoptTab(tab, into: spaceID)
             dismiss()
-            openWindow(id: "browser")
+            openWindow.open("browser")
         }
         NSApp.activate()
     }

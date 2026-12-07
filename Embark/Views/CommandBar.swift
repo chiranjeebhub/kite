@@ -214,8 +214,8 @@ struct CommandBar: View {
         let tabID = store.selectedTab?.id
         let page = pool.existingPage(for: tabID)
         switch action {
-        case .newWindow: openWindow(id: "browser")
-        case .newPrivateWindow: openWindow(id: "private")
+        case .newWindow: openWindow.open("browser")
+        case .newPrivateWindow: openWindow.open("private")
         case .newSpace: store.isCreatingSpace = true
         case .newFolder: store.addFolder()
         case .newSplit: store.startNewSplit()
@@ -235,7 +235,7 @@ struct CommandBar: View {
         case .actualSize: pool.zoom(tabID) { _ in 1 }
         case .print: page?.print()
         case .developerTools: page?.showDevTools()
-        case .showHistory, .clearHistory: openWindow(id: "history")
+        case .showHistory, .clearHistory: openWindow.open("history")
         case .toggleSidebar: withAnimation(.sidebar) { store.isSidebarVisible.toggle() }
         case .settings: openSettings.show()
         }

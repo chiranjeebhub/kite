@@ -62,12 +62,12 @@ struct NewTabPage: View {
                 store.reopenLastClosedTab()
             })
         }
-        actions.append(StartAction(title: "History", symbol: "clock") { openWindow(id: "history") })
+        actions.append(StartAction(title: "History", symbol: "clock") { openWindow.open("history") })
         actions.append(StartAction(title: "New Space", symbol: "plus.square.on.square") {
             withAnimation(.snappy) { store.isCreatingSpace = true }
         })
         if !store.isPrivate {
-            actions.append(StartAction(title: "Private Window", symbol: "eyeglasses") { openWindow(id: "private") })
+            actions.append(StartAction(title: "Private Window", symbol: "eyeglasses") { openWindow.open("private") })
         }
         let favorites = space?.favorites ?? []
         return StartPageContent(
