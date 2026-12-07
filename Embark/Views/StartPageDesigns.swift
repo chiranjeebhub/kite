@@ -12,72 +12,85 @@ private enum StartClock {
 
 // MARK: - Minimal
 
-/// The time, a line to search on, and the favorites as bare icons, in the middle of an empty
-/// page. The actions wait at the foot of the page, faint until the pointer is near.
+/// The time and a search field in the middle of the page, the space's name in one corner, and
+/// a small dock at the foot with a few pages to jump back into and the actions as icons.
 struct MinimalStartPage: View {
     let content: StartPageContent
     let size: CGSize
     @Environment(\.colorScheme) private var colorScheme
-    @State private var overLine = false
-    @State private var overFoot = false
 
     var body: some View {
-        let icons = max(0, min(content.tiles.count, 10, Int((size.width - 80 + 22) / (24 + 22))))
-        VStack(spacing: 36) {
+        // Pages to jump back into; the favorites when there are none yet.
+        let sites = content.recent.isEmpty ? Array(content.tiles) : content.recent.map { StartTile.site($0) }
+        let shown = sites.prefix(size.width > 760 ? 3 : size.width > 560 ? 2 : 1)
+        VStack(spacing: 0) {
             TimelineView(.everyMinute) { context in
-                HStack(spacing: 10) {
+                VStack(spacing: 6) {
                     Text(StartClock.time(context.date))
-                        .foregroundStyle(.primary.opacity(0.9))
-                        .monospacedDigit()
-                    Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                        .font(.system(size: min(96, max(64, size.width * 0.12)), weight: .thin))
+                        .tracking(-2)
+                        .contentTransition(.numericText())
+                    Text("\(NewTabPage.greeting(at: context.date)) · \(context.date, format: .dateTime.weekday(.wide).day().month(.wide))")
+                        .font(.system(size: 16))
                         .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 14, weight: .medium))
             }
             Button(action: content.search) {
-                HStack(spacing: 14) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .light))
-                    Text("Search or enter address").font(.system(size: 26, weight: .light)).lineLimit(1)
-                    Spacer(minLength: 0)
+                HStack(spacing: 13) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium))
+                    Text("Search or enter address")
+                        .font(.system(size: 17))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    StartKeyCap("⌘T")
                 }
-                .foregroundStyle(overLine ? .primary : .secondary)
-                .padding(.bottom, 14)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(.primary.opacity(overLine ? 0.55 : 0.22)).frame(height: 1)
-                }
-                .contentShape(.rect)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 24)
+                .padding(.trailing, 16)
+                .frame(height: 62)
+                .contentShape(.capsule)
             }
             .buttonStyle(.plain)
-            .frame(maxWidth: 520)
-            .onHover { overLine = $0 }
-            .animation(.easeOut(duration: 0.15), value: overLine)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .frame(maxWidth: 600)
+            .padding(.top, 38)
             .help("Search, open a site, or switch tabs")
-            if icons > 0 {
-                HStack(spacing: 22) {
-                    ForEach(content.tiles.prefix(icons)) { BareIcon(tile: $0) }
-                }
-            }
         }
         .padding(.horizontal, 40)
         // A little above the middle, where the eye rests.
-        .offset(y: -28)
+        .offset(y: -34)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .reveal(content.appeared, delay: 0)
-        .overlay(alignment: .bottom) {
-            HStack(spacing: 6) {
-                ForEach(content.actions) { QuietAction(action: $0) }
+        .overlay(alignment: .topLeading) {
+            if let space = content.space, size.height > 420 {
+                HStack(spacing: 8) {
+                    // Not the space's own color: a dark theme's is lost on its own page.
+                    SpaceIconView(icon: space.icon, name: space.name, size: 13)
+                        .foregroundStyle(.primary.opacity(0.7))
+                    Text(content.isPrivate ? "Private" : space.name)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.86))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .glassEffect(.regular, in: .capsule)
+                .padding(20)
+                .reveal(content.appeared, delay: 0.03)
             }
-            .opacity(overFoot ? 1 : 0.4)
-            .padding(.horizontal, 60)
-            .padding(.bottom, 17)
-            .padding(.top, 30)
-            .contentShape(.rect)
-            .onHover { overFoot = $0 }
-            .animation(.easeOut(duration: 0.2), value: overFoot)
+        }
+        .overlay(alignment: .bottom) {
+            dock(sites: Array(shown))
+                .padding(.bottom, 22)
+                .reveal(content.appeared, delay: 0.045)
         }
         .background {
             ZStack {
-                Rectangle().fill(.background).opacity(colorScheme == .dark ? 0.7 : 0.6)
+                Rectangle().fill(.background).opacity(colorScheme == .dark ? 0.66 : 0.54)
+                // One soft light from above the clock.
+                RadialGradient(colors: [content.theme.accent.opacity(0.34), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.16), startRadius: 0, endRadius: 560)
                 if content.theme.grain > 0 {
                     Grain.image.resizable(resizingMode: .tile).opacity(content.theme.grain * 0.2)
                 }
@@ -85,30 +98,72 @@ struct MinimalStartPage: View {
             .allowsHitTesting(false)
         }
     }
+
+    private func dock(sites: [StartTile]) -> some View {
+        HStack(spacing: 2) {
+            ForEach(sites) { DockSite(tile: $0) }
+            if !sites.isEmpty {
+                Rectangle().fill(.primary.opacity(0.14)).frame(width: 1, height: 26).padding(.horizontal, 8)
+            }
+            ForEach(content.actions) { DockAction(action: $0) }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 54)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+    }
 }
 
-/// A favorite as nothing but its icon.
-private struct BareIcon: View {
+/// A page in the dock: its icon and the site's name.
+private struct DockSite: View {
     let tile: StartTile
     @Environment(BrowserStore.self) private var store
     @State private var hovering = false
 
     var body: some View {
         Button { tile.open(in: store) } label: {
-            FaviconView(url: tile.url, size: 24)
-                .opacity(hovering ? 1 : 0.82)
-                .scaleEffect(hovering ? 1.2 : 1)
-                .frame(width: 24, height: 24)
-                .contentShape(.rect.inset(by: -8))
+            HStack(spacing: 9) {
+                FaviconView(url: tile.url, size: 18)
+                Text(NewTabPage.shortened(tile.title, to: 18))
+                    .font(.system(size: 14, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(.primary.opacity(hovering ? 1 : 0.84))
+            .padding(.horizontal, 11)
+            .frame(height: 36)
+            .background(.primary.opacity(hovering ? 0.09 : 0), in: .rect(cornerRadius: 11))
+            .contentShape(.rect)
         }
-        .buttonStyle(PressShrinks())
+        .buttonStyle(PressShrinks(scale: 0.96))
         .onHover { hovering = $0 }
-        .animation(.snappy(duration: 0.18), value: hovering)
-        .help(tile.title)
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help(tile.url.absoluteString)
         .contextMenu {
             Button("Open in New Tab") { store.openTab(tile.url, title: tile.title) }
             Button("Copy Link") { copyLink(tile.url) }
         }
+    }
+}
+
+/// An action in the dock, as its icon; its name is the tooltip.
+private struct DockAction: View {
+    let action: StartAction
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action.run) {
+            Image(systemName: action.symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(hovering ? .primary : .secondary)
+                .frame(width: 36, height: 36)
+                .background(.primary.opacity(hovering ? 0.09 : 0), in: .rect(cornerRadius: 11))
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressShrinks(scale: 0.94))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help(action.title)
+        .accessibilityLabel(action.title)
     }
 }
 

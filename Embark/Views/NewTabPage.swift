@@ -34,7 +34,8 @@ struct NewTabPage: View {
             .transition(.opacity)
         }
         .animation(.smooth(duration: 0.35), value: design)
-        .overlay(alignment: .bottomTrailing) {
+        // In the bottom corner; Minimal keeps its foot for the dock, so it goes to the top there.
+        .overlay(alignment: design == .minimal ? .topTrailing : .bottomTrailing) {
             if let space { designMenu(space) }
         }
         .focusable()
