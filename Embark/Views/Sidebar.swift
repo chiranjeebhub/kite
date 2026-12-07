@@ -746,11 +746,7 @@ private struct FavoritesGrid: View {
         // No card on hover; the name is still there for VoiceOver.
         .accessibilityLabel(favorite.tab?.displayTitle ?? favorite.title)
         .onDrag { SidebarDrag.favorite(favorite.id).itemProvider(pool: pool) }
-        .contextMenu {
-            Button("Remove from Favorites", role: .destructive) {
-                if let page = store.removeFavorite(favorite.id) { pool.close(page) }
-            }
-        }
+        .contextMenu { FavoriteContextMenu(favorite: favorite) }
         .animation(.smooth(duration: 0.2), value: isSelected)
     }
 
@@ -1568,6 +1564,60 @@ private struct TabRowContextMenu: View {
     private func copy(_ tab: BrowserTab) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(LinkCleaner.clean(tab.url).absoluteString, forType: .string)
+        store.showToast("Copied URL", symbol: "link")
+    }
+}
+
+/// A favorite's menu, in the order of Arc's: the link, what its page is doing, the pinned page
+/// itself, then closing the page (the favorite stays) and removing the favorite.
+private struct FavoriteContextMenu: View {
+    let favorite: Favorite
+    @Environment(BrowserStore.self) private var store
+    @Environment(PagePool.self) private var pool
+
+    var body: some View {
+        let page = favorite.tab
+        let isLoaded = page != nil && page?.isUnloaded != true
+        // Where its page is now, which may not be where the favorite starts.
+        let current = page?.url ?? favorite.url
+        let indicator = page.map { pool.indicator(for: $0.id) }
+        Button("Copy URL") { copy(current) }
+        Button("Share…") { PageSharing.share(current) }
+        Divider()
+        Button(indicator?.isMuted == true ? "Unmute Tab" : "Mute Tab") {
+            if let page { pool.toggleMuted(page.id) }
+        }
+        .disabled(!(indicator?.showsSpeaker == true || indicator?.isMuted == true))
+        Menu("Edit Pinned Page") {
+            Button("Replace Pinned URL with Current") { store.repinFavorite(favorite.id) }
+                .disabled(current == favorite.url)
+            Button("Reset to Pinned URL") {
+                if let page, isLoaded {
+                    pool.existingPage(for: page.id)?.load(favorite.url)
+                } else {
+                    store.forgetFavoritePage(favorite.id)
+                }
+            }
+            .disabled(current == favorite.url)
+        }
+        Divider()
+        Button("Duplicate") { store.openTab(current, title: page?.title ?? favorite.title) }
+        Divider()
+        // The page goes; the favorite stays, as in Arc.
+        Button("Close Tab") {
+            guard let page else { return }
+            pool.close(page.id)
+            store.closeTab(page.id)
+        }
+        .disabled(!isLoaded)
+        Button("Remove from Favorites", role: .destructive) {
+            if let page = store.removeFavorite(favorite.id) { pool.close(page) }
+        }
+    }
+
+    private func copy(_ url: URL) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(LinkCleaner.clean(url).absoluteString, forType: .string)
         store.showToast("Copied URL", symbol: "link")
     }
 }

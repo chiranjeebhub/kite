@@ -575,6 +575,24 @@ final class BrowserStore {
     }
 
     /// Shows the favorite's own page (made on first use). The tab list is left alone.
+    /// The favorite starts from where its page is now ("Replace Pinned URL with Current").
+    func repinFavorite(_ id: Favorite.ID) {
+        mutateSelectedSpace { space in
+            guard let i = space.favorites.firstIndex(where: { $0.id == id }), let tab = space.favorites[i].tab else { return }
+            space.favorites[i].url = tab.url
+            space.favorites[i].title = tab.customTitle ?? tab.title
+        }
+    }
+
+    /// Forgets where a favorite's closed page had got to, so it opens where the favorite starts.
+    func forgetFavoritePage(_ id: Favorite.ID) {
+        mutateSelectedSpace { space in
+            guard let i = space.favorites.firstIndex(where: { $0.id == id }),
+                  let tab = space.favorites[i].tab, tab.isUnloaded == true, space.selectedTabID != tab.id else { return }
+            space.favorites[i].tab = nil
+        }
+    }
+
     func selectFavorite(_ id: Favorite.ID) {
         let before = selectedSpace?.selectedTabID
         let hadTab = selectedSpace?.favorites.first(where: { $0.id == id })?.tab != nil
