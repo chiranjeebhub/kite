@@ -7,6 +7,8 @@
 #   scripts/release.sh 0.2.0
 #   scripts/release.sh 0.2.0 --notes "iCloud Sync and Apple Developer ID signing."
 #   scripts/release.sh 0.2.0 --replace   # overwrite an existing release of the same tag
+#   scripts/release.sh 0.4.0 --chromium --package-only   # build, sign, notarize; stop there
+#   scripts/release.sh 0.4.0 --chromium --publish-only   # publish what --package-only made
 #
 # Optional notarization:
 #   Store Apple notarytool credentials once:
@@ -28,6 +30,10 @@ REPLACE=0
 ALLOW_DIRTY=0
 SKIP_NOTARIZE=0
 CHROMIUM=0
+# Two halves of one release, so the packaged app can be tried before anyone is sent it. Nothing
+# may be committed in between: the build number is the commit count.
+PACKAGE_ONLY=0
+PUBLISH_ONLY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,6 +56,14 @@ while [ $# -gt 0 ]; do
     --chromium)
       # Kite on its own Chromium build (kite-core) instead of CEF.
       CHROMIUM=1
+      shift
+      ;;
+    --package-only)
+      PACKAGE_ONLY=1
+      shift
+      ;;
+    --publish-only)
+      PUBLISH_ONLY=1
       shift
       ;;
     -h|--help)
@@ -97,6 +111,20 @@ if [ ! -x "$TOOLS/bin/sign_update" ] || [ ! -x "$TOOLS/bin/BinaryDelta" ]; then
     | tar -xJ -C "$TOOLS" ./bin/sign_update ./bin/BinaryDelta
 fi
 
+ZIP="$OUT_DIR/Kite-$VERSION.zip"
+DMG="$OUT_DIR/Kite-$VERSION.dmg"
+APPCAST="$OUT_DIR/appcast.xml"
+
+if [ "$PUBLISH_ONLY" -eq 1 ]; then
+  if [ "$CHROMIUM" -eq 1 ]; then APP="$OUT_DIR/chromium/Kite.app"; else APP="$DERIVED/Build/Products/Release-chromium/Kite.app"; fi
+  [ -d "$APP" ] && [ -f "$ZIP" ] && [ -f "$DMG" ] || { echo "Nothing packaged for $VERSION: run with --package-only first." >&2; exit 1; }
+  PACKAGED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
+  [ "$PACKAGED_BUILD" = "$BUILD" ] || { echo "The packaged app is build $PACKAGED_BUILD, this commit is $BUILD: package again." >&2; exit 1; }
+  NOTARIZED=0
+  xcrun stapler validate "$DMG" >/dev/null 2>&1 && NOTARIZED=1
+  echo "Publishing the packaged Kite $VERSION (build $BUILD)..."
+else
+
 if command -v xcodegen >/dev/null 2>&1; then
   echo "Syncing Xcode project..."
   xcodegen generate >/dev/null
@@ -127,10 +155,6 @@ fi
 
 echo "Signing Kite.app..."
 scripts/sign-local.sh "$APP"
-
-ZIP="$OUT_DIR/Kite-$VERSION.zip"
-DMG="$OUT_DIR/Kite-$VERSION.dmg"
-APPCAST="$OUT_DIR/appcast.xml"
 
 rm -f "$ZIP" "$DMG" "$APPCAST"
 
@@ -164,6 +188,17 @@ if [ "$NOTARIZED" -eq 1 ]; then
   echo "Notarizing and stapling ${DMG}..."
   xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$DMG"
+fi
+
+fi  # not --publish-only
+
+if [ "$PACKAGE_ONLY" -eq 1 ]; then
+  echo
+  echo "Packaged Kite $VERSION (build $BUILD); nothing is published."
+  echo "  App: $APP"
+  echo "  Disk image: $DMG"
+  echo "Publish it with: scripts/release.sh $VERSION$([ "$CHROMIUM" -eq 1 ] && echo ' --chromium') --publish-only"
+  exit 0
 fi
 
 # Delta updates: a patch from each of the last few releases to this one, so updating
