@@ -558,6 +558,18 @@ final class PagePool: BrowserPageDelegate {
     /// Whether a tab's page runs on macOS's WebKit for protected video, for page info.
     func usesMediaEngine(_ id: BrowserTab.ID) -> Bool { mediaPages.contains(id) }
 
+    /// Whether this build has a WebKit FairPlay fallback engine available.
+    var supportsMediaEngine: Bool { mediaEngine != nil }
+
+    /// Whether `tab` is already on `mediaEngine`, or will be created on it (so the Chromium shell
+    /// can host `PageHost` over the page card on the very first frame without flashing Chrome).
+    func willUseMediaEngine(for tab: BrowserTab) -> Bool {
+        guard mediaEngine != nil, !tab.isNote else { return false }
+        if mediaPages.contains(tab.id) { return true }
+        if pages[tab.id] != nil { return false }
+        return ProtectedMedia.needsSystemEngine(tab.url, chosen: systemEngineSites)
+    }
+
     func page(_ page: BrowserPage, didCrashOutOfMemory outOfMemory: Bool) {
         guard let id = tabIDs[ObjectIdentifier(page)] else { return }
         crashedTabs[id] = outOfMemory

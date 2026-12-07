@@ -306,9 +306,10 @@ enum Engines {
         #endif
     }
 
-    /// WebKit for protected video when the main engine is CEF.
+    /// WebKit (Apple FairPlay DRM) for VMP-locked streaming sites when the main engine is
+    /// Chromium or CEF.
     @MainActor static func makeMediaEngine() -> BrowserEngine? {
-        #if ENGINE_CEF && !ENGINE_CHROME_SHELL
+        #if ENGINE_CEF || ENGINE_CHROME_SHELL
         return WebKitEngine()
         #else
         return nil

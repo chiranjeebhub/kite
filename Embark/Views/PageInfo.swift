@@ -63,8 +63,13 @@ struct PageInfoPopover: View {
                           subtitle: nil) { screen = .connection }
             if pool.usesMediaEngine(tab.id) {
                 systemEngineRow
-            } else if ContentBlocker.isSupported, blocksAdsAndTrackers, tab.url.host() != nil {
-                blockingRow
+            } else {
+                if ContentBlocker.isSupported, blocksAdsAndTrackers, tab.url.host() != nil {
+                    blockingRow
+                }
+                if pool.supportsMediaEngine, tab.url.scheme == "https" || tab.url.scheme == "http" {
+                    switchToSystemEngineRow
+                }
             }
             Divider().padding(.vertical, 6)
             ForEach(shownPermissions) { permission in
@@ -143,6 +148,26 @@ struct PageInfoPopover: View {
                 .controlSize(.small)
                 .help("Open this site in Chromium again. Its video may not play.")
             }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    /// Lets the user move any unlisted DRM-protected streaming site to WebKit FairPlay with one click.
+    private var switchToSystemEngineRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "play.rectangle").frame(width: 22).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Protected video (DRM)").font(.system(size: 13))
+                Text("Use Safari engine if video won't play.").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button("Safari Engine") {
+                isPresented = false
+                pool.playInSystemEngine(tab.id)
+            }
+            .controlSize(.small)
+            .help("Reopen this site with Apple FairPlay DRM via macOS WebKit.")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)

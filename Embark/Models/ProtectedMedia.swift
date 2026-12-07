@@ -7,8 +7,8 @@ import Foundation
 enum ProtectedMedia {
     /// Sites, matched with their subdomains (www.netflix.com, open.spotify.com).
     static let hosts: Set<String> = [
-        "netflix.com", "primevideo.com", "disneyplus.com", "hotstar.com", "hulu.com",
-        "max.com", "hbomax.com", "spotify.com", "tv.apple.com", "music.apple.com",
+        "netflix.com", "primevideo.com", "disneyplus.com", "hotstar.com", "jiohotstar.com",
+        "hulu.com", "max.com", "hbomax.com", "spotify.com", "tv.apple.com", "music.apple.com",
         "peacocktv.com", "paramountplus.com", "crunchyroll.com", "jiocinema.com",
         "sonyliv.com", "zee5.com", "tidal.com", "deezer.com", "mubi.com", "zee5.in",
     ]
@@ -21,9 +21,14 @@ enum ProtectedMedia {
     /// Amazon's video lives under paths of amazon.com and its country sites.
     private static let amazonVideoPaths = ["/gp/video", "/Amazon-Video"]
 
-    /// True when the bundled Chromium was built with proprietary codecs (scripts/build-cef.sh),
-    /// so it plays H.264 itself. scripts/embed-cef.sh puts the marker in the app's resources.
+    /// True when the bundled Chromium was built with proprietary codecs (scripts/build-cef.sh or
+    /// the kite-core Chromium fork), so it plays H.264 itself and only VMP-locked DRM sites fall
+    /// back to WebKit FairPlay.
+    #if ENGINE_CHROME_SHELL
+    static let chromiumPlaysH264 = true
+    #else
     static let chromiumPlaysH264 = Bundle.main.url(forResource: "EMBARK_H264", withExtension: nil) != nil
+    #endif
 
     /// `chosen` are sites the user moved to WebKit themselves ("Play in Safari Engine").
     /// `chromiumH264` keeps H.264-only video sites on Chromium when it can play them.

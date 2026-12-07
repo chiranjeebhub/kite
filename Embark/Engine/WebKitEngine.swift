@@ -65,6 +65,7 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
         config.preferences.isElementFullscreenEnabled = true
+        config.mediaTypesRequiringUserActionForPlayback = []
         // Streaming sites check for Safari before they play anything.
         config.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         // Notices sign-ins, for saved passwords. Private windows save none.
@@ -103,11 +104,54 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
     var view: NSView { webView }
     var canGoBack: Bool { webView.canGoBack }
     var canGoForward: Bool { webView.canGoForward }
+    var security: PageSecurity {
+        PageSecurity(isSecure: webView.hasOnlySecureContent || webView.url?.scheme == "https",
+                     hasCertificateError: false, certificate: nil)
+    }
     func load(_ url: URL) { webView.load(URLRequest(url: url)) }
     func goBack() { webView.goBack() }
     func goForward() { webView.goForward() }
     func reload() { webView.reload() }
     func stopLoading() { webView.stopLoading() }
+    func countCookies(_ completion: @escaping (Int) -> Void) {
+        guard let host = webView.url?.host()?.lowercased() else { completion(0); return }
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+            let count = cookies.filter {
+                let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                return host == domain || host.hasSuffix("." + domain)
+            }.count
+            DispatchQueue.main.async { completion(count) }
+        }
+    }
+    func clearSiteData(_ completion: @escaping () -> Void) {
+        guard let host = webView.url?.host()?.lowercased() else { completion(); return }
+        let store = webView.configuration.websiteDataStore
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        store.fetchDataRecords(ofTypes: types) { records in
+            let matching = records.filter {
+                let name = $0.displayName.lowercased()
+                return host == name || host.hasSuffix("." + name)
+            }
+            store.removeData(ofTypes: types, for: matching) {
+                DispatchQueue.main.async { completion() }
+            }
+        }
+    }
+    func find(_ text: String, forward: Bool, findNext: Bool) {
+        let config = WKFindConfiguration()
+        config.backwards = !forward
+        config.caseSensitive = false
+        config.wraps = true
+        webView.find(text, configuration: config) { [weak self] result in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                self.delegate?.page(self, didFindMatches: result.matchFound ? 1 : 0, active: result.matchFound ? 1 : 0)
+            }
+        }
+    }
+    func stopFinding() {
+        webView.evaluateJavaScript("window.getSelection()?.removeAllRanges()")
+    }
     var zoomFactor: Double {
         get { webView.pageZoom }
         set { webView.pageZoom = newValue }
