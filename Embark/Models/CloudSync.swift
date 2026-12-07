@@ -128,6 +128,8 @@ enum CloudSync {
         var icon: String?
         var profileID: Profile.ID
         var wallpaper: Wallpaper?
+        /// Optional so sync files from versions before start page designs still load.
+        var startPage: StartPage? = nil
         var updatedAt: Date
 
         var favorites: [SyncedFavorite] = []
@@ -146,6 +148,7 @@ enum CloudSync {
             id == other.id && name == other.name && tint == other.tint
                 && theme == other.theme && icon == other.icon
                 && profileID == other.profileID && wallpaper == other.wallpaper
+                && startPage == other.startPage
         }
     }
 
@@ -261,6 +264,7 @@ enum CloudSync {
             return SyncedSpace(
                 id: space.id, name: space.name, tint: space.tint, theme: space.theme,
                 icon: space.icon, profileID: space.profileID, wallpaper: space.wallpaper,
+                startPage: space.startPage,
                 updatedAt: metaUpdatedAt, favorites: syncedFavs, folders: syncedFolders,
                 folderTabs: syncedTabs, deletedFavoriteIDs: deletedFavs,
                 deletedFolderIDs: deletedFolders, deletedTabIDs: deletedTabs,
@@ -379,6 +383,7 @@ enum CloudSync {
             icon: winner.icon,
             profileID: winner.profileID,
             wallpaper: winner.wallpaper,
+            startPage: winner.startPage,
             updatedAt: winner.updatedAt,
             favorites: favs,
             folders: folders,
@@ -486,6 +491,7 @@ enum CloudSync {
             space.icon = synced.icon
             space.profileID = synced.profileID
             space.wallpaper = synced.wallpaper
+            space.startPage = synced.startPage
             space.favorites = nextFavorites
             space.folders = nextFolders.isEmpty ? nil : nextFolders
             space.tabs = nextTabs

@@ -69,8 +69,11 @@ struct Space: Identifiable, Codable, Hashable {
     var splits: [Split]?
     /// Folders in the tab list, siblings in this order. Optional so older saved state loads.
     var folders: [Folder]?
-    /// The photo behind the new tab page. nil is the picture of the day.
+    /// The background the start page had before it had designs (see `startPage`). Kept so saved
+    /// and synced spaces from then still load.
     var wallpaper: Wallpaper?
+    /// The start page's design. nil is the default one; optional so older saved state loads.
+    var startPage: StartPage?
 }
 
 /// Two to four tabs of a space shown side by side (or stacked) as one item in the tab list.

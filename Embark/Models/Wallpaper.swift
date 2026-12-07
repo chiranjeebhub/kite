@@ -1,6 +1,7 @@
 import Foundation
 
-/// The art behind a space's new tab page, drawn from the space's own colors.
+/// Art drawn from a space's own colors. Spaces chose one as their start page's background
+/// before the page had designs (see StartPage); the Poster design draws on `aurora` now.
 enum Wallpaper: String, Codable, CaseIterable, Identifiable {
     /// Layered glass ribbons, like the macOS wallpapers.
     case waves
@@ -8,7 +9,7 @@ enum Wallpaper: String, Codable, CaseIterable, Identifiable {
     case aurora
     /// A few large glossy spheres.
     case orbs
-    /// The theme's colors as a sky, where the start page flies its kite (see NewTabPage).
+    /// Just the theme's gradient.
     case none
 
     static let `default` = Wallpaper.none
@@ -20,7 +21,7 @@ enum Wallpaper: String, Codable, CaseIterable, Identifiable {
         case .waves: "Waves"
         case .aurora: "Aurora"
         case .orbs: "Orbs"
-        case .none: "Sky"
+        case .none: "Colors Only"
         }
     }
 }

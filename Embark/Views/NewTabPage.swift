@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// What a space shows when nothing is open in it: the time, a search field that opens the
-/// command bar, the space's favorites (or most visited sites), pages to jump back into and a
-/// few actions, down the left of the space's sky, where a kite flies (see KiteSky). Typing
-/// anywhere starts a search.
+/// What a space shows when nothing is open in it: the time, a way to search, the space's
+/// favorites (or most visited sites), pages to jump back into and a few actions. How that is
+/// laid out and drawn is the space's start page design (see StartPage), picked from the menu in
+/// the page's corner. Typing anywhere starts a search.
 struct NewTabPage: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
@@ -17,70 +17,25 @@ struct NewTabPage: View {
 
     var body: some View {
         let space = store.selectedSpace
-        let theme = store.draftTheme ?? space?.resolvedTheme ?? SpaceTheme(tint: .graphite)
-        let wallpaper = space?.resolvedWallpaper ?? .default
+        let design = space?.resolvedStartPage ?? .default
         GeometryReader { geo in
-            // A column down the left; the sky to its right is the kite's.
-            let leading = min(max(54, geo.size.width * 0.07), 110)
-            let column = min(452, max(240, geo.size.width - leading * 2))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Group {
-                        header(space: space)
-                            .reveal(appeared, delay: 0)
-                        searchField
-                            .padding(.top, 24)
-                            .reveal(appeared, delay: 0.015)
-                        if let space, !space.favorites.isEmpty {
-                            TileRows(items: space.favorites.map { .favorite($0) }, width: column)
-                                .padding(.top, 24)
-                                .reveal(appeared, delay: 0.03)
-                        } else if !topSites.isEmpty {
-                            section("Most visited") { TileRows(items: topSites.map { .site($0) }, width: column) }
-                                .padding(.top, 26)
-                                .reveal(appeared, delay: 0.03)
-                        }
-                        if !recent.isEmpty {
-                            section("Jump back in") { RecentList(entries: recent) }
-                                .padding(.top, 26)
-                                .reveal(appeared, delay: 0.045)
-                        }
-                    }
-                    .frame(width: column, alignment: .leading)
-                    // The actions sit at the foot of the page while it fits, and scroll with it
-                    // once the window is short.
-                    Spacer(minLength: 28)
-                    actions(space: space)
-                        .reveal(appeared, delay: 0.06)
+            let content = content(for: space)
+            Group {
+                switch design {
+                case .kite: KiteStartPage(content: content, size: geo.size)
+                case .minimal: MinimalStartPage(content: content, size: geo.size)
+                case .orbit: OrbitStartPage(content: content, size: geo.size)
+                case .poster: PosterStartPage(content: content, size: geo.size)
+                case .console: ConsoleStartPage(content: content, size: geo.size)
                 }
-                .padding(.leading, leading)
-                // Clear of the background button in the corner.
-                .padding(.trailing, 60)
-                .padding(.top, 46)
-                .padding(.bottom, 17)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
             }
-            .scrollIndicators(.never)
-            .scrollBounceBehavior(.basedOnSize)
-            .background {
-                ZStack {
-                    if wallpaper == .none {
-                        NewTabBackground(theme: theme)
-                        // No room beside the column in a narrow window.
-                        KiteSky(theme: theme)
-                            .opacity(min(max((geo.size.width - 640) / 120, 0), 1))
-                    } else {
-                        WallpaperView(wallpaper: wallpaper, theme: theme, seed: space?.id ?? Self.fallbackSeed)
-                        WallpaperVeil(theme: theme)
-                    }
-                }
-                .id(wallpaper)
-                .transition(.opacity)
-                .animation(.smooth(duration: 0.4), value: wallpaper)
-            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .id(design)
+            .transition(.opacity)
         }
+        .animation(.smooth(duration: 0.35), value: design)
         .overlay(alignment: .bottomTrailing) {
-            if let space { wallpaperMenu(space) }
+            if let space { designMenu(space) }
         }
         .focusable()
         .focusEffectDisabled()
@@ -98,32 +53,32 @@ struct NewTabPage: View {
         }
     }
 
-    // MARK: Header
-
-    private func header(space: Space?) -> some View {
-        TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 0) {
-                Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary)
-                ClockFace(date: context.date)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
-                    // The first digit's own side bearing, so the numerals line up with the text.
-                    .padding(.leading, -5)
-                // Says what the page is: this space, with nothing open in it.
-                Group {
-                    if let space, !store.isPrivate {
-                        Text("\(Self.greeting(at: context.date)). Nothing is open in \(Text(space.name).fontWeight(.semibold)).")
-                    } else {
-                        Text("\(Self.greeting(at: context.date)).")
-                    }
-                }
-                .font(.system(size: 15))
-                .foregroundStyle(.primary.opacity(0.86))
-                .lineLimit(1)
-            }
+    /// What the design shows, and what its buttons do.
+    private func content(for space: Space?) -> StartPageContent {
+        var actions: [StartAction] = []
+        if let closed = space?.recentlyClosed?.last {
+            actions.append(StartAction(title: "Reopen \(Self.shortened(closed.title))", symbol: "arrow.uturn.backward") {
+                store.reopenLastClosedTab()
+            })
         }
+        actions.append(StartAction(title: "History", symbol: "clock") { openWindow(id: "history") })
+        actions.append(StartAction(title: "New Space", symbol: "plus.square.on.square") {
+            withAnimation(.snappy) { store.isCreatingSpace = true }
+        })
+        if !store.isPrivate {
+            actions.append(StartAction(title: "Private Window", symbol: "eyeglasses") { openWindow(id: "private") })
+        }
+        let favorites = space?.favorites ?? []
+        return StartPageContent(
+            space: space,
+            theme: store.draftTheme ?? space?.resolvedTheme ?? SpaceTheme(tint: .graphite),
+            isPrivate: store.isPrivate,
+            tiles: favorites.isEmpty ? topSites.map { .site($0) } : favorites.map { .favorite($0) },
+            tilesTitle: favorites.isEmpty && !topSites.isEmpty ? "Most visited" : nil,
+            recent: recent,
+            actions: actions,
+            appeared: appeared,
+            search: { openCommandBar() })
     }
 
     static func greeting(at date: Date, calendar: Calendar = .current) -> String {
@@ -135,29 +90,12 @@ struct NewTabPage: View {
         }
     }
 
-    // MARK: Search
-
-    private var searchField: some View {
-        Button { openCommandBar() } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text("Search or enter address")
-                    .font(.system(size: 15.5))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                KeyCap("⌘T")
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 12)
-            .frame(height: 50)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .help("Search, open a site, or switch tabs")
+    /// A page title cut to fit a button beside three others.
+    static func shortened(_ title: String, to limit: Int = 26) -> String {
+        title.count > limit ? title.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…" : title
     }
+
+    // MARK: Search
 
     private func openCommandBar(typing text: String = "") {
         store.commandBarSeed = text
@@ -175,56 +113,16 @@ struct NewTabPage: View {
         return .handled
     }
 
-    // MARK: Sections
+    // MARK: Design
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 10)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private func actions(space: Space?) -> some View {
-        HStack(spacing: 6) {
-            if let closed = space?.recentlyClosed?.last {
-                QuietAction(title: "Reopen \(Self.shortened(closed.title))", symbol: "arrow.uturn.backward") {
-                    store.reopenLastClosedTab()
-                }
-            }
-            QuietAction(title: "History", symbol: "clock") { openWindow(id: "history") }
-            QuietAction(title: "New Space", symbol: "plus.square.on.square") {
-                withAnimation(.snappy) { store.isCreatingSpace = true }
-            }
-            if !store.isPrivate {
-                QuietAction(title: "Private Window", symbol: "eyeglasses") { openWindow(id: "private") }
-            }
-        }
-        // The first one's text starts on the column's edge.
-        .padding(.leading, -11)
-    }
-
-    /// A page title cut to fit a button beside three others.
-    static func shortened(_ title: String, to limit: Int = 26) -> String {
-        title.count > limit ? title.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…" : title
-    }
-
-    // MARK: Wallpaper
-
-    /// Seeds the wallpaper while no space is selected.
-    private static let fallbackSeed = UUID(uuidString: "6A3F0C55-2B1E-4D8A-9C47-1E5B7F2D9A10")!
-
-    private func wallpaperMenu(_ space: Space) -> some View {
-        let selection = Binding<Wallpaper>(
-            get: { space.resolvedWallpaper },
-            set: { wallpaper in store.updateSpace(space.id) { $0.wallpaper = wallpaper } }
+    private func designMenu(_ space: Space) -> some View {
+        let selection = Binding<StartPage>(
+            get: { space.resolvedStartPage },
+            set: { design in store.updateSpace(space.id) { $0.startPage = design } }
         )
         return Menu {
-            Picker("Background", selection: selection) {
-                ForEach(Wallpaper.allCases) { Text($0.title).tag($0) }
+            Picker("Start Page", selection: selection) {
+                ForEach(StartPage.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
         } label: {
@@ -239,7 +137,7 @@ struct NewTabPage: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .glassEffect(.regular.interactive(), in: .circle)
-        .help("Change this space's background")
+        .help("Change this space's start page")
         .padding(16)
     }
 
@@ -275,11 +173,175 @@ struct NewTabPage: View {
     }
 }
 
+/// What every start page design shows and can do; how it looks is the design's.
+struct StartPageContent {
+    var space: Space?
+    var theme: SpaceTheme
+    var isPrivate: Bool
+    /// The space's favorites, or its most visited sites when it has none.
+    var tiles: [StartTile]
+    /// A heading for the tiles when they aren't the favorites.
+    var tilesTitle: String?
+    var recent: [HistoryEntry]
+    var actions: [StartAction]
+    /// False until the page has appeared, for the designs that arrive in steps.
+    var appeared: Bool
+    /// Opens the command bar.
+    var search: () -> Void
+}
+
+struct StartAction: Identifiable {
+    let title: String
+    let symbol: String
+    let run: () -> Void
+    var id: String { symbol }
+}
+
+// MARK: - Kite
+
+/// The default design: everything down a column on the left of the space's sky, where a kite
+/// flies (see KiteSky).
+struct KiteStartPage: View {
+    let content: StartPageContent
+    let size: CGSize
+
+    var body: some View {
+        // A column down the left; the sky to its right is the kite's.
+        let leading = min(max(54, size.width * 0.07), 110)
+        let column = min(452, max(240, size.width - leading * 2))
+        let appeared = content.appeared
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    header
+                        .reveal(appeared, delay: 0)
+                    searchField
+                        .padding(.top, 24)
+                        .reveal(appeared, delay: 0.015)
+                    if !content.tiles.isEmpty {
+                        tiles(width: column)
+                            .padding(.top, content.tilesTitle == nil ? 24 : 26)
+                            .reveal(appeared, delay: 0.03)
+                    }
+                    if !content.recent.isEmpty {
+                        section("Jump back in") { RecentList(entries: content.recent) }
+                            .padding(.top, 26)
+                            .reveal(appeared, delay: 0.045)
+                    }
+                }
+                .frame(width: column, alignment: .leading)
+                // The actions sit at the foot of the page while it fits, and scroll with it
+                // once the window is short.
+                Spacer(minLength: 28)
+                HStack(spacing: 6) {
+                    ForEach(content.actions) { QuietAction(action: $0) }
+                }
+                // The first one's text starts on the column's edge.
+                .padding(.leading, -11)
+                .reveal(appeared, delay: 0.06)
+            }
+            .padding(.leading, leading)
+            // Clear of the design button in the corner.
+            .padding(.trailing, 60)
+            .padding(.top, 46)
+            .padding(.bottom, 17)
+            .frame(maxWidth: .infinity, minHeight: size.height, alignment: .topLeading)
+        }
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .background {
+            ZStack {
+                NewTabBackground(theme: content.theme)
+                // No room beside the column in a narrow window.
+                KiteSky(theme: content.theme)
+                    .opacity(min(max((size.width - 640) / 120, 0), 1))
+            }
+        }
+    }
+
+    private var header: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 0) {
+                Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+                ClockFace(date: context.date)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+                    // The first digit's own side bearing, so the numerals line up with the text.
+                    .padding(.leading, -5)
+                // Says what the page is: this space, with nothing open in it.
+                StartGreeting(content: content, date: context.date)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.primary.opacity(0.86))
+            }
+        }
+    }
+
+    private var searchField: some View {
+        Button(action: content.search) {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text("Search or enter address")
+                    .font(.system(size: 15.5))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                StartKeyCap("⌘T")
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 12)
+            .frame(height: 50)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .help("Search, open a site, or switch tabs")
+    }
+
+    @ViewBuilder private func tiles(width: CGFloat) -> some View {
+        if let title = content.tilesTitle {
+            section(title) { TileRows(items: content.tiles, width: width) }
+        } else {
+            TileRows(items: content.tiles, width: width)
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 10)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "Good afternoon. Nothing is open in Personal."
+struct StartGreeting: View {
+    let content: StartPageContent
+    let date: Date
+
+    var body: some View {
+        Group {
+            if let space = content.space, !content.isPrivate {
+                Text("\(NewTabPage.greeting(at: date)). Nothing is open in \(Text(space.name).fontWeight(.semibold)).")
+            } else {
+                Text("\(NewTabPage.greeting(at: date)).")
+            }
+        }
+        .lineLimit(1)
+    }
+}
+
 // MARK: - Pieces
 
 /// The page's own colors: a light veil over the window's theme, so it still reads as the page,
 /// with the space's color lighting the sky from the top right, where the kite flies.
-private struct NewTabBackground: View {
+struct NewTabBackground: View {
     let theme: SpaceTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -300,7 +362,7 @@ private struct NewTabBackground: View {
 
 /// Over a wallpaper: the page's left fades a little toward the background, so the clock and
 /// the list over it read on any colors.
-private struct WallpaperVeil: View {
+struct WallpaperVeil: View {
     let theme: SpaceTheme
     @Environment(\.colorScheme) private var colorScheme
 
@@ -470,7 +532,7 @@ private struct KiteSky: View {
 }
 
 /// A big site tile: a favorite, or a most visited site.
-private enum TileItem: Identifiable {
+enum StartTile: Identifiable {
     case favorite(Favorite), site(HistoryEntry)
 
     var id: String {
@@ -494,6 +556,13 @@ private enum TileItem: Identifiable {
         }
     }
 
+    @MainActor func open(in store: BrowserStore) {
+        switch self {
+        case .favorite(let favorite): store.selectFavorite(favorite.id)
+        case .site(let entry): store.openTab(entry.url, title: entry.title)
+        }
+    }
+
     /// Page titles run long ("Inbox (3) - me@example.com - Gmail"); a tile shows the site's name.
     private static func shortTitle(_ title: String, url: URL) -> String {
         let parts = title.split(separator: " - ").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -504,8 +573,8 @@ private enum TileItem: Identifiable {
 }
 
 /// Tiles in rows from the column's left edge, as many to a row as fit.
-private struct TileRows: View {
-    let items: [TileItem]
+struct TileRows: View {
+    let items: [StartTile]
     let width: CGFloat
     private static let spacing: CGFloat = 13
 
@@ -526,7 +595,7 @@ private struct TileRows: View {
 }
 
 private struct SiteTile: View {
-    let item: TileItem
+    let item: StartTile
     @Environment(BrowserStore.self) private var store
     @State private var hovering = false
     static let width: CGFloat = 62
@@ -553,20 +622,15 @@ private struct SiteTile: View {
         .help(item.url.absoluteString)
         .contextMenu {
             Button("Open in New Tab") { store.openTab(item.url, title: item.title) }
-            Button("Copy Link") { copy(item.url) }
+            Button("Copy Link") { copyLink(item.url) }
         }
     }
 
-    private func open() {
-        switch item {
-        case .favorite(let favorite): store.selectFavorite(favorite.id)
-        case .site(let entry): store.openTab(entry.url, title: entry.title)
-        }
-    }
+    private func open() { item.open(in: store) }
 }
 
 /// Recently visited pages, one to a row, with a hairline between rows.
-private struct RecentList: View {
+struct RecentList: View {
     let entries: [HistoryEntry]
     @State private var hovered: HistoryEntry.ID?
 
@@ -624,21 +688,19 @@ private struct RecentRow: View {
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .help(entry.url.absoluteString)
         .contextMenu {
-            Button("Copy Link") { copy(entry.url) }
+            Button("Copy Link") { copyLink(entry.url) }
         }
     }
 }
 
 /// An action at the foot of the page: plain until the pointer is on it.
-private struct QuietAction: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
+struct QuietAction: View {
+    let action: StartAction
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
+        Button(action: action.run) {
+            Label(action.title, systemImage: action.symbol)
                 .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
                 .padding(.horizontal, 11)
@@ -654,7 +716,7 @@ private struct QuietAction: View {
 }
 
 /// A keyboard shortcut drawn as a key.
-private struct KeyCap: View {
+struct StartKeyCap: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -669,7 +731,7 @@ private struct KeyCap: View {
     }
 }
 
-private struct PressShrinks: ButtonStyle {
+struct PressShrinks: ButtonStyle {
     var scale: CGFloat = 0.94
 
     func makeBody(configuration: Configuration) -> some View {
@@ -679,12 +741,12 @@ private struct PressShrinks: ButtonStyle {
     }
 }
 
-private func copy(_ url: URL) {
+func copyLink(_ url: URL) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(url.absoluteString, forType: .string)
 }
 
-private extension View {
+extension View {
     /// Fades and rises into place when the page appears, each section a moment after the last.
     func reveal(_ shown: Bool, delay: Double) -> some View {
         opacity(shown ? 1 : 0)
