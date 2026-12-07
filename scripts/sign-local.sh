@@ -172,6 +172,9 @@ if [ -d "$CHROMIUM_FW" ]; then
       # Every renderer and GPU helper, "Aperitif" ones included, needs Chrome's JIT entitlements.
       *Renderer*.app) sign --entitlements "$CHROME_SRC/chrome/app/helper-renderer-entitlements.plist" "$helper" ;;
       *GPU*.app) sign --entitlements "$CHROME_SRC/chrome/app/helper-gpu-entitlements.plist" "$helper" ;;
+      # Utility helpers host the Google-signed Widevine CDM; disable library validation and allow
+      # unsigned executable memory so macOS Hardened Runtime lets libwidevinecdm.dylib load and run.
+      *"Helper.app"|*"Helper (Aperitif).app") sign --entitlements "$HELPER_ENTITLEMENTS" "$helper" ;;
       *) sign "$helper" ;;
     esac
   done
