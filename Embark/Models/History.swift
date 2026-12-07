@@ -10,6 +10,11 @@ struct HistoryEntry: Identifiable, Codable, Hashable {
     var visitCount = 1
 }
 
+extension History {
+    /// What the History page's tab has for an address; no page is ever loaded for it.
+    static let pageURL = URL(string: "embark://history")!
+}
+
 /// Pages visited, newest first, kept per profile.
 struct History: Codable {
     private(set) var entries: [HistoryEntry] = []

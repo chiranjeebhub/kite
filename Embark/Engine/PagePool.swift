@@ -564,7 +564,7 @@ final class PagePool: BrowserPageDelegate {
     /// Whether `tab` is already on `mediaEngine`, or will be created on it (so the Chromium shell
     /// can host `PageHost` over the page card on the very first frame without flashing Chrome).
     func willUseMediaEngine(for tab: BrowserTab) -> Bool {
-        guard mediaEngine != nil, !tab.isNote else { return false }
+        guard mediaEngine != nil, !tab.isKitePage else { return false }
         if mediaPages.contains(tab.id) { return true }
         if pages[tab.id] != nil { return false }
         return ProtectedMedia.needsSystemEngine(tab.url, chosen: systemEngineSites)

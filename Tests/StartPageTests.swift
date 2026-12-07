@@ -29,3 +29,18 @@ struct StartPageTests {
         #expect(StartPage.default == .kite)
     }
 }
+
+/// History as a page in the tab list.
+struct HistoryPageTests {
+    @Test func aHistoryTabIsKitesOwnPage() {
+        let tab = BrowserTab(title: "History", url: History.pageURL)
+        #expect(tab.isHistory && tab.isKitePage && !tab.isNote)
+    }
+
+    @Test func notesAndWebPagesArentHistory() {
+        #expect(!BrowserTab.newNote().isHistory)
+        #expect(BrowserTab.newNote().isKitePage)
+        let page = BrowserTab(title: "Example", url: URL(string: "https://example.com/history")!)
+        #expect(!page.isHistory && !page.isKitePage)
+    }
+}

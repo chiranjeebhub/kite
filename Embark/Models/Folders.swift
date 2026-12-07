@@ -212,7 +212,7 @@ enum FolderPeek {
             .filter { ids.contains($0.id) }
             .filter { tab in
                 query.isEmpty || tab.displayTitle.localizedCaseInsensitiveContains(query)
-                    || (!tab.isNote && tab.url.absoluteString.localizedCaseInsensitiveContains(query))
+                    || (!tab.isKitePage && tab.url.absoluteString.localizedCaseInsensitiveContains(query))
             }
             .sorted { $0.lastActive > $1.lastActive }
     }

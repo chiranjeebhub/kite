@@ -46,7 +46,7 @@ enum TabSleep {
         var result: [(tab: BrowserTab, space: Space)] = []
         for space in ordered {
             let pinned = space.favorites.compactMap(\.tab) + space.tabs.filter { $0.folderID != nil }
-            for tab in pinned where tab.isUnloaded != true && !tab.isNote {
+            for tab in pinned where tab.isUnloaded != true && !tab.isKitePage {
                 guard result.count < limit else { return result }
                 result.append((tab, space))
             }

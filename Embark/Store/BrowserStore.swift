@@ -249,6 +249,16 @@ final class BrowserStore {
         return tab
     }
 
+    /// History as a page in the tab list, as in Arc: the space's History tab if it has one
+    /// open, or a new one at the bottom.
+    func openHistory() {
+        if let tab = selectedSpace?.tabs.first(where: \.isHistory) {
+            selectTab(tab.id)
+        } else {
+            openTab(History.pageURL, title: "History")
+        }
+    }
+
     /// A new, empty note at the bottom of the tab list, where new tabs go, ready to type in.
     func newNote() {
         let tab = BrowserTab.newNote()

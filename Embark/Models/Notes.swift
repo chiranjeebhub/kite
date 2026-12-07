@@ -18,6 +18,11 @@ enum Note {
 
 extension BrowserTab {
     var isNote: Bool { note != nil }
+    /// History, as a page in the tab list (see HistoryView).
+    var isHistory: Bool { note == nil && url == History.pageURL }
+    /// A tab whose page is Kite's own (a note, History), not a web page: no page is ever loaded
+    /// for it.
+    var isKitePage: Bool { isNote || isHistory }
 
     static func newNote() -> BrowserTab {
         var tab = BrowserTab(title: Note.untitled, url: Note.url)

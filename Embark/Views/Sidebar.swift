@@ -446,6 +446,8 @@ private struct AddressPill: View {
 
     /// The site as people say it: "github.com", not "www.github.com".
     static func displayHost(_ url: URL) -> String {
+        // Kite's History page, as Arc shows arc://history.
+        if url == History.pageURL { return "kite://history" }
         guard let host = url.host(), !host.isEmpty else { return url.absoluteString }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
@@ -2415,6 +2417,8 @@ struct FaviconView: View {
         Group {
             if url == Note.url {
                 Image(systemName: "note.text").resizable().scaledToFit().padding(size * 0.08).foregroundStyle(.primary.opacity(0.8))
+            } else if url == History.pageURL {
+                Image(systemName: "clock.arrow.circlepath").resizable().scaledToFit().padding(size * 0.04).foregroundStyle(.primary.opacity(0.8))
             } else if let image = FaviconCache.shared.image(for: url) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {

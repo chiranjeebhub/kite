@@ -430,6 +430,9 @@ struct PageHost: View {
         if tab.isNote {
             NoteView(tab: tab)
                 .simultaneousGesture(TapGesture().onEnded { onClick?() })
+        } else if tab.isHistory {
+            HistoryView(isPage: true)
+                .simultaneousGesture(TapGesture().onEnded { onClick?() })
         } else {
             page
         }
