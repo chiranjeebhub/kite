@@ -21,7 +21,8 @@ struct LibraryPanel: View {
             Rectangle().fill(.primary.opacity(0.08)).frame(width: 1).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    SearchField(prompt: store.librarySection.searchPrompt, text: $query)
+                    // A named filter widens its pill; the shorter prompt still fits beside it.
+                    SearchField(prompt: downloadFilter == .all ? store.librarySection.searchPrompt : "Search…", text: $query)
                     if store.librarySection == .downloads {
                         DownloadFilterMenu(filter: $downloadFilter)
                     }
@@ -99,14 +100,11 @@ struct LibraryPanel: View {
 
         var body: some View {
             Menu {
+                // One picker, so one line separates All Files from the file types.
                 Picker("Filter Downloads", selection: $filter) {
                     Label(DownloadFilter.all.title, systemImage: DownloadFilter.all.symbol)
                         .tag(DownloadFilter.all)
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                Divider()
-                Picker("File Type", selection: $filter) {
+                    Divider()
                     ForEach(DownloadFilter.allCases.filter { $0 != .all }) { kind in
                         Label(kind.title, systemImage: kind.symbol).tag(kind)
                     }
