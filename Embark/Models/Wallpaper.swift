@@ -8,7 +8,7 @@ enum Wallpaper: String, Codable, CaseIterable, Identifiable {
     case aurora
     /// A few large glossy spheres.
     case orbs
-    /// Just the theme's gradient.
+    /// The theme's colors as a sky, where the start page flies its kite (see NewTabPage).
     case none
 
     static let `default` = Wallpaper.none
@@ -20,7 +20,7 @@ enum Wallpaper: String, Codable, CaseIterable, Identifiable {
         case .waves: "Waves"
         case .aurora: "Aurora"
         case .orbs: "Orbs"
-        case .none: "Colors Only"
+        case .none: "Sky"
         }
     }
 }
