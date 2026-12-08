@@ -20,6 +20,9 @@ final class FaviconCache {
         private(set) var image: NSImage?
         /// The PNG on disk, to skip writing the same icon again on every visit.
         @ObservationIgnored var png: Data?
+        /// Largest pixel dimension of the cached PNG, so a crisp Retina icon isn't downgraded
+        /// by a 16x16 bitmap and old 16x16 icons on disk can upgrade themselves in the background.
+        @ObservationIgnored var pixelSide: Int = 0
         @ObservationIgnored var isRead = false
 
         func setImage(_ image: NSImage) { self.image = image }
@@ -62,23 +65,23 @@ final class FaviconCache {
     /// Pre-decodes a batch of site icons off the main thread (e.g. the active space at launch)
     /// so rows draw them from RAM without hitting disk on the first frame.
     func preload(urls: [URL]) {
-        var hostsToLoad: [String] = []
+        var hostsToLoad: [(host: String, url: URL)] = []
         var seen = Set<String>()
         for url in urls {
             guard let host = Self.key(for: url), seen.insert(host).inserted else { continue }
             if let existing = icons[host], existing.isRead { continue }
             if let known = knownHostsOnDisk, !known.contains(host) { continue }
-            hostsToLoad.append(host)
+            hostsToLoad.append((host, url))
         }
         guard !hostsToLoad.isEmpty else { return }
         let folder = folder
         Task.detached(priority: .userInitiated) {
-            var decoded: [(host: String, png: Data, cgImage: CGImage, size: CGSize)] = []
-            for host in hostsToLoad {
-                let file = folder.appending(path: "\(host).png")
+            var decoded: [(host: String, url: URL, png: Data, cgImage: CGImage, size: CGSize, pixelSide: Int)] = []
+            for item in hostsToLoad {
+                let file = folder.appending(path: "\(item.host).png")
                 guard let png = try? Data(contentsOf: file),
                       let result = Self.decodeCGImage(png) else { continue }
-                decoded.append((host, png, result.image, result.size))
+                decoded.append((item.host, item.url, png, result.image, result.size, max(result.image.width, result.image.height)))
             }
             guard !decoded.isEmpty else { return }
             let results = decoded
@@ -89,7 +92,11 @@ final class FaviconCache {
                     guard icon.png == nil else { continue }
                     icon.isRead = true
                     icon.png = item.png
+                    icon.pixelSide = item.pixelSide
                     icon.setImage(NSImage(cgImage: item.cgImage, size: item.size))
+                    if item.pixelSide < 32 {
+                        cache.fetchFromSite(item.url, host: item.host)
+                    }
                 }
             }
         }
@@ -107,9 +114,14 @@ final class FaviconCache {
             }
             // Read once per site, while the row first draws, so it never flashes its letter.
             // The files are a few KB. Nothing observed changes here, so no other row redraws.
-            if let png = try? Data(contentsOf: file(for: host)), let image = Self.decode(png) {
+            if let png = try? Data(contentsOf: file(for: host)), let result = Self.decodeCGImage(png) {
+                let side = max(result.image.width, result.image.height)
                 icon.png = png
-                icon.setImageWithoutNotifying(image)
+                icon.pixelSide = side
+                icon.setImageWithoutNotifying(NSImage(cgImage: result.image, size: result.size))
+                if side < 32 {
+                    fetchFromSite(url, host: host)
+                }
             } else {
                 fetchFromSite(url, host: host)
             }
@@ -144,10 +156,12 @@ final class FaviconCache {
               let origin = URL(string: "https://\(url.host() ?? host)") else { return }
         Task.detached(priority: .utility) {
             guard let png = await Self.siteIcon(origin: origin) else { return }
+            let fetchedSide = Self.pngMaxSide(png)
             await MainActor.run {
                 let cache = FaviconCache.shared
-                // A page may have reported its icon meanwhile; that one wins.
-                guard cache.icon(for: host).png == nil else { return }
+                let existing = cache.icon(for: host)
+                // Accept the fetched icon if we had none, or if it upgrades a blurry low-res icon.
+                guard existing.png == nil || fetchedSide > existing.pixelSide else { return }
                 cache.store(png, for: url)
             }
         }
@@ -209,17 +223,33 @@ final class FaviconCache {
         let icon = icon(for: host)
         icon.isRead = true
         guard icon.png != png else { return }
+        let incomingSide = Self.pngMaxSide(png)
+        // Never downgrade a crisp HiDPI icon with a lower-resolution bitmap (e.g. a 16x16 fallback
+        // overwriting a 64x64 site icon).
+        if icon.pixelSide >= 32, incomingSide > 0, incomingSide < icon.pixelSide { return }
         icon.png = png
+        icon.pixelSide = incomingSide
         knownHostsOnDisk?.insert(host)
         let file = file(for: host)
         Task.detached(priority: .utility) {
             try? png.write(to: file, options: .atomic)
             guard let result = Self.decodeCGImage(png) else { return }
+            let decodedSide = max(result.image.width, result.image.height)
             await MainActor.run {
                 guard icon.png == png else { return }
+                icon.pixelSide = decodedSide
                 icon.setImage(NSImage(cgImage: result.image, size: result.size))
             }
         }
+    }
+
+    /// Reads a PNG's max(width, height) from its 24-byte IHDR header without decoding pixels.
+    nonisolated private static func pngMaxSide(_ data: Data) -> Int {
+        guard data.count >= 24,
+              data[0] == 0x89, data[1] == 0x50, data[2] == 0x4E, data[3] == 0x47 else { return 0 }
+        let width = (Int(data[16]) << 24) | (Int(data[17]) << 16) | (Int(data[18]) << 8) | Int(data[19])
+        let height = (Int(data[20]) << 24) | (Int(data[21]) << 16) | (Int(data[22]) << 8) | Int(data[23])
+        return max(width, height)
     }
 
     /// Single-pass PNG decode into premultiplied sRGB bitmap format (no redundant NSImage decode).
