@@ -8,11 +8,14 @@ import SwiftUI
 struct PeekCard: View {
     let tab: BrowserTab
     let profile: Profile
+    /// False while the Chromium shell's Peek tab hasn't painted its first frame yet; covers the
+    /// card with an opaque loading surface so the dimmed page behind never shows through the hole.
+    var isPageReady: Bool = true
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.colorScheme) private var colorScheme
 
-    static let cornerRadius: CGFloat = 12
+    nonisolated static let cornerRadius: CGFloat = 12
 
     var body: some View {
         let _ = pool.indicator(for: tab.id).navigationRevision
@@ -25,6 +28,17 @@ struct PeekCard: View {
                     .contentShape(.rect)
                     .onTapGesture(perform: close)
                 PageHost(tab: tab, profile: profile)
+                    .overlay {
+                        if !isPageReady {
+                            PeekLoadingPlaceholder(url: tab.url)
+                                .transition(.asymmetric(
+                                    insertion: .identity,
+                                    removal: .opacity.animation(.easeOut(duration: 0.14))))
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        PageLoadingBar(tabID: tab.id)
+                    }
                     .clipShape(.rect(cornerRadius: Self.cornerRadius, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
@@ -111,6 +125,29 @@ private struct PeekButton: View {
         .animation(.snappy(duration: 0.15), value: hovering)
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+/// Opaque card surface shown inside Peek until Chromium paints the first frame of the new page,
+/// preventing the background page underneath from bleeding through the transparent card hole.
+private struct PeekLoadingPlaceholder: View {
+    let url: URL
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: .textBackgroundColor)
+            VStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                if let host = url.host(), !host.isEmpty {
+                    Text(host)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

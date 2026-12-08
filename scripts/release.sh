@@ -116,7 +116,7 @@ DMG="$OUT_DIR/Kite-$VERSION.dmg"
 APPCAST="$OUT_DIR/appcast.xml"
 
 if [ "$PUBLISH_ONLY" -eq 1 ]; then
-  if [ "$CHROMIUM" -eq 1 ]; then APP="$OUT_DIR/chromium/Kite.app"; else APP="$DERIVED/Build/Products/Release-chromium/Kite.app"; fi
+  if [ "$CHROMIUM" -eq 1 ]; then APP="$OUT_DIR/chromium.noindex/Kite.app"; else APP="$DERIVED/Build/Products/Release-chromium/Kite.app"; fi
   [ -d "$APP" ] && [ -f "$ZIP" ] && [ -f "$DMG" ] || { echo "Nothing packaged for $VERSION: run with --package-only first." >&2; exit 1; }
   PACKAGED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
   [ "$PACKAGED_BUILD" = "$BUILD" ] || { echo "The packaged app is build $PACKAGED_BUILD, this commit is $BUILD: package again." >&2; exit 1; }
@@ -132,8 +132,8 @@ fi
 
 if [ "$CHROMIUM" -eq 1 ]; then
   echo "Packaging Kite $VERSION (build $BUILD) on Chromium..."
-  "${KITE_CORE:-$HOME/kite-core}/scripts/package-kite.sh" "$VERSION" "$BUILD" "$OUT_DIR/chromium"
-  APP="$OUT_DIR/chromium/Kite.app"
+  "${KITE_CORE:-$HOME/kite-core}/scripts/package-kite.sh" "$VERSION" "$BUILD" "$OUT_DIR/chromium.noindex"
+  APP="$OUT_DIR/chromium.noindex/Kite.app"
 else
 echo "Building Kite $VERSION (build $BUILD)..."
 xcodebuild \
@@ -193,6 +193,8 @@ fi
 fi  # not --publish-only
 
 if [ "$PACKAGE_ONLY" -eq 1 ]; then
+  LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  "$LSREG" -u "$APP" 2>/dev/null || true
   echo
   echo "Packaged Kite $VERSION (build $BUILD); nothing is published."
   echo "  App: $APP"
