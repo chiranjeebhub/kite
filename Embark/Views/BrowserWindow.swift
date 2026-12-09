@@ -829,13 +829,25 @@ struct PageLoadingBar: View {
         }
         .frame(height: 2.5)
         .opacity(progress == nil ? 0 : 1)
-        .animation(.easeOut(duration: progress == nil ? 0.35 : 0.1), value: progress == nil)
-        .onChange(of: progress, initial: true) { _, progress in
+        // Fading out waits a moment so the bar is seen reaching the end.
+        .animation(progress == nil ? .easeOut(duration: 0.3).delay(0.15) : .easeOut(duration: 0.1), value: progress == nil)
+        .onChange(of: progress, initial: true) { old, progress in
             if let progress {
-                // A new load starts from the left; steps within one slide along.
-                if progress < shown { shown = progress } else { withAnimation(.smooth(duration: 0.25)) { shown = progress } }
+                // A new load starts from the left; reports within one only ever push it along
+                // (the bar is usually ahead of them, since it creeps between reports).
+                if old == nil || progress < (old ?? 0) { shown = progress }
+                else if progress > shown { withAnimation(.smooth(duration: 0.25)) { shown = progress } }
             } else {
                 withAnimation(.smooth(duration: 0.2)) { shown = 1 }
+            }
+        }
+        // While loading, keep creeping between the engine's few reports instead of stalling.
+        .task(id: progress == nil) {
+            while progress != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(LoadingProgress.tick))
+                guard !Task.isCancelled, let reported = pool.indicator(for: tabID).loadingProgress else { return }
+                let next = LoadingProgress.advance(shown, reported: reported)
+                if next > shown { withAnimation(.linear(duration: LoadingProgress.tick)) { shown = next } }
             }
         }
         .allowsHitTesting(false)
