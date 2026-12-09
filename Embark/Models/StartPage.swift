@@ -27,12 +27,6 @@ enum StartPage: String, Codable, CaseIterable, Identifiable {
         case .console: "Console"
         }
     }
-
-    /// A design saved by a later version of Kite shows as the default one here.
-    init(from decoder: Decoder) throws {
-        let name = try decoder.singleValueContainer().decode(String.self)
-        self = StartPage(rawValue: name) ?? .default
-    }
 }
 
 extension Space {
