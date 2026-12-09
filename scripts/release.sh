@@ -98,6 +98,23 @@ fi
 TAG="v$VERSION"
 SHA="$(git rev-parse HEAD)"
 BUILD="$(git rev-list --count HEAD)"
+
+# The published release is built from what's on GitHub, and Sparkle offers an update only when
+# its build number is higher than the installed one's.
+if [ "$PACKAGE_ONLY" -eq 0 ] && [ "$ALLOW_DIRTY" -eq 0 ]; then
+  git fetch -q origin main 2>/dev/null || true
+  if [ -n "$(git rev-list origin/main..HEAD 2>/dev/null)" ]; then
+    echo "main has commits that aren't on GitHub: git push origin main first." >&2
+    exit 1
+  fi
+fi
+LATEST_BUILD="$(curl -fsSL "https://github.com/$REPO/releases/latest/download/appcast.xml" 2>/dev/null \
+  | sed -n 's:.*<sparkle\:version>\([0-9]*\)</sparkle\:version>.*:\1:p' | head -n 1)"
+if [ -n "$LATEST_BUILD" ] && [ "$REPLACE" -eq 0 ] && [ "$BUILD" -le "$LATEST_BUILD" ]; then
+  echo "Build $BUILD isn't newer than the published build $LATEST_BUILD, so no Kite would update." >&2
+  echo "Commit something (an empty marker commit is fine) and package again." >&2
+  exit 1
+fi
 OUT_DIR="$ROOT/build/release"
 # ".noindex" keeps Spotlight from listing the build as a second Kite while it is made.
 DERIVED="$ROOT/build/DerivedData.noindex"

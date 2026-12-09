@@ -22,6 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Generated files aren't committed
+        run: |
+          # Embark.xcodeproj is made from project.yml by xcodegen; a committed copy goes stale.
+          if [ -n "$(git ls-files 'Embark.xcodeproj')" ]; then
+            echo "::error::Embark.xcodeproj is committed. Change project.yml and remove the project from git."
+            exit 1
+          fi
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
