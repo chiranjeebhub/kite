@@ -12,6 +12,5 @@
 
 ## Checklist
 
-- [ ] Tests pass (`xcodebuild test -scheme EmbarkTests`)
 - [ ] New model logic has a test in `Tests/`
 - [ ] README updated if a shortcut or build step changed

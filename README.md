@@ -62,33 +62,10 @@ open Embark.xcodeproj
 ```
 
 The project still carries its original name, Embark. The `Embark` scheme uses WebKit and needs no
-downloads. For the Chromium engine that releases ship, run `scripts/fetch-cef.sh` first, then build
-the `EmbarkChromium` scheme; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#chromium-via-cef). The
-prebuilt CEF can't play H.264/MP4 video; `scripts/build-cef.sh` builds Chromium with it, see
-[docs/CODECS.md](docs/CODECS.md).
-
-For everyday use, browse with a Release build: Debug builds run Swift unoptimized and feel slower.
-`scripts/sign-local.sh path/to/Kite.app` signs a local build with a stable identity (your Developer
-ID if you have one, otherwise a self-signed "Embark Local Dev"), so macOS doesn't ask for the
-keychain item that encrypts cookies and passwords after every rebuild.
-
-### Tests
-
-```sh
-xcodebuild test -project Embark.xcodeproj -scheme EmbarkTests -destination 'platform=macOS'
-```
-
-### Releases
-
-```sh
-scripts/release.sh 0.3.4 --notes "What's new, shown in the update dialog."
-```
-
-This builds Kite, signs it with your Developer ID and Hardened Runtime, notarizes and staples the
-app and the disk image (once `xcrun notarytool store-credentials kite-notary` is set up), makes delta
-updates from the last three releases, signs everything with your Sparkle key, writes the appcast and
-publishes the GitHub release. Installed copies pick it up within the hour. See
-[docs/RELEASING.md](docs/RELEASING.md) for the one-time setup and the GitHub Actions alternative.
+downloads; releases ship Kite's own Chromium, built from the separate kite-core repository.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). `scripts/sign-local.sh path/to/Kite.app` signs a
+local build with a stable identity, so macOS doesn't ask for the keychain item that encrypts
+cookies and passwords after every rebuild. Releases: [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Passkeys
 

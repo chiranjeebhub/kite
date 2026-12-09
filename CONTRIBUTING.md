@@ -29,23 +29,13 @@ build keeps asking for the "Embark Safe Storage" keychain item after each rebuil
 with `scripts/sign-local.sh path/to/Embark.app`, which creates a self-signed identity on your
 own Mac (see the README).
 
-`Embark.xcodeproj` is generated from `project.yml` and is not committed. Change `project.yml`
-instead, and run `xcodegen generate` again.
-
 ## Making a change
 
 1. Fork the repo and create a branch from `main`.
 2. Keep the change to one thing. Match the style of the code around it.
-3. Run the tests:
-
-   ```sh
-   xcodebuild test -project Embark.xcodeproj -scheme EmbarkTests -destination 'platform=macOS'
-   ```
-
-   Model logic (spaces, favorites, folders) should come with a test in `Tests/`.
-4. Check both engines still build. CI builds WebKit and Chromium on every pull request, so it
-   is fine to let CI check the Chromium build if you only touched UI code.
-5. For UI changes, add a screenshot or short recording to the pull request.
+3. Logic that changes behaviour comes with a test in `Tests/` (it belongs in `Embark/Models/`,
+   the only app code the test target compiles). CI runs the tests and builds both engines.
+4. For UI changes, add a screenshot or short recording to the pull request.
 
 ## Pull requests
 
