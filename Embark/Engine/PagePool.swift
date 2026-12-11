@@ -280,8 +280,12 @@ final class PagePool: BrowserPageDelegate {
         }
     }
 
-    func closeFind() {
-        existingPage(for: findTabID)?.stopFinding()
+    /// `returningKeyboard`: closed from the bar itself (Escape, Done), so the page gets the
+    /// keyboard back, as in Chrome; not when it closes because another tab was picked.
+    func closeFind(returningKeyboard: Bool = false) {
+        let page = existingPage(for: findTabID)
+        page?.stopFinding()
+        if returningKeyboard { page?.focus() }
         findTabID = nil
         findResult = nil
     }

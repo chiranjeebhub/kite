@@ -97,6 +97,8 @@ protocol BrowserPage: AnyObject {
     /// Highlights matches of `text`; results come back through the delegate.
     func find(_ text: String, forward: Bool, findNext: Bool)
     func stopFinding()
+    /// Gives the page the keyboard, as when the find bar closes.
+    func focus()
     /// Takes a full-screen video or element back into the page.
     func exitFullscreen()
 
@@ -129,6 +131,7 @@ extension BrowserPage {
     var blockedRequestCount: Int { 0 }
     func find(_ text: String, forward: Bool, findNext: Bool) {}
     func stopFinding() {}
+    func focus() { view.window?.makeFirstResponder(view) }
     func exitFullscreen() {}
     func stopLoading() {}
     var zoomFactor: Double {

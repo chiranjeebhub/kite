@@ -4,6 +4,7 @@ import SwiftUI
 /// Shift-Return the previous one, Escape closes it.
 struct FindBar: View {
     @Environment(PagePool.self) private var pool
+    @Environment(BrowserStore.self) private var store
     @State private var text = ""
     @FocusState private var isFocused: Bool
 
@@ -27,7 +28,7 @@ struct FindBar: View {
                     .help("Previous Match (⇧⌘G)")
                 Button { step(forward: true) } label: { Image(systemName: "chevron.down") }
                     .help("Next Match (⌘G)")
-                Button { pool.closeFind() } label: { Image(systemName: "xmark") }
+                Button { pool.closeFind(returningKeyboard: true) } label: { Image(systemName: "xmark") }
                     .help("Done")
             }
             .buttonStyle(.borderless)
@@ -38,13 +39,30 @@ struct FindBar: View {
         .glassEffect(.regular, in: .capsule)
         .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
         .frame(width: 340)
-        .onKeyPress(.escape) { pool.closeFind(); return .handled }
+        .onKeyPress(.escape) { pool.closeFind(returningKeyboard: true); return .handled }
         .onChange(of: text) { pool.find(text) }
-        .onAppear {
-            text = pool.lastFindText
+        .onAppear { text = pool.lastFindText }
+        // ⌘F while it's open puts the keyboard back in the field, the last search selected.
+        .task(id: pool.findFocusRequest) { await takeKeyboard() }
+    }
+
+    /// The web page has the keyboard when ⌘F is pressed, and a plain focus request loses to it:
+    /// no caret, and typing goes to the page. Take the keyboard from the page and ask again
+    /// until the field really has it (as the command bar and address editor do).
+    private func takeKeyboard() async {
+        for delay in [0, 60, 200] {
+            try? await Task.sleep(for: .milliseconds(delay))
+            guard !Task.isCancelled else { return }
+            let window = store.hostWindow ?? NSApp.keyWindow
+            if isFocused, window?.firstResponder is NSTextView { break }
+            if !(window?.firstResponder is NSTextView) { window?.makeFirstResponder(nil) }
+            isFocused = false
             isFocused = true
         }
-        .onChange(of: pool.findFocusRequest) { isFocused = true }
+        // Selected, so typing replaces the last search, as in Safari and Chrome.
+        if !text.isEmpty, let editor = (store.hostWindow ?? NSApp.keyWindow)?.firstResponder as? NSTextView {
+            editor.selectAll(nil)
+        }
     }
 
     private func step(forward: Bool) {
