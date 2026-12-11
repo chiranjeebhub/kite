@@ -71,12 +71,7 @@ struct BrowserWindow: View {
             // The page keeps the same top edge whether or not the sidebar is shown.
             content
                 .overlay { WindowTransientOverlays() }
-                // With the sidebar hidden, the mini player floats over the page's corner.
-                .overlay(alignment: onRight ? .bottomTrailing : .bottomLeading) {
-                    if !showsSidebar && !isPageFullscreen {
-                        MiniPlayer().frame(width: 244).padding(12)
-                    }
-                }
+                // The mini player lives in the sidebar only, the peeking one when it's hidden.
                 .clipShape(.rect(cornerRadius: isPageFullscreen ? 0 : Self.pageCornerRadius))
                 .cardShadow(cornerRadius: isPageFullscreen ? 0 : Self.pageCornerRadius, color: .black.opacity(isPageFullscreen ? 0 : 0.12), radius: 6, y: 1)
                 // With the sidebar on the right, the traffic lights get a strip above the page.
