@@ -2195,6 +2195,7 @@ private struct FolderPeekPresenter: NSViewRepresentable {
         private var host: NSHostingView<AnyView>?
         private var eventMonitor: Any?
         private var dismissTask: Task<Void, Never>?
+        private var pointerWatch: Task<Void, Never>?
         private weak var parentWindow: NSWindow?
         private weak var anchorView: NSView?
         private var sidebarSide: SidebarSide = .left
@@ -2240,6 +2241,8 @@ private struct FolderPeekPresenter: NSViewRepresentable {
         func close() {
             dismissTask?.cancel()
             dismissTask = nil
+            pointerWatch?.cancel()
+            pointerWatch = nil
             if let eventMonitor {
                 NSEvent.removeMonitor(eventMonitor)
                 self.eventMonitor = nil
@@ -2292,6 +2295,15 @@ private struct FolderPeekPresenter: NSViewRepresentable {
                     break
                 }
                 return event
+            }
+            // Mouse-moved events stop when the pointer is over a web page or leaves the app, so
+            // the card could stay open (holding a peeking sidebar out with it): look as well.
+            pointerWatch = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard !Task.isCancelled, let self, self.panel?.isVisible == true, let parent = self.parentWindow else { return }
+                    self.updateHoverDismiss(mouseScreen: parent.convertPoint(toScreen: parent.mouseLocationOutsideOfEventStream))
+                }
             }
         }
 
