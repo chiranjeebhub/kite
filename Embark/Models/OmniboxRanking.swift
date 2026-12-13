@@ -268,7 +268,7 @@ enum OmniboxRanking {
             ? pages.lazy.compactMap { page -> (page: Candidate, text: String)? in
                 guard page.match == addressPrefix, let used = page.history ?? historyByKey[page.key],
                       completesInline(used, queryLength: q.count),
-                      let url = page.result.pageURL, let text = completion(of: q, with: url) else { return nil }
+                      let url = page.result.pageURL, let text = Self.completion(of: q, with: url) else { return nil }
                 return (page, text)
             }.first
             : nil
