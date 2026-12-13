@@ -26,6 +26,8 @@ struct History: Codable {
         var urlLower: String
         var hostLower: String
         var site: String
+        /// The address without its scheme or "www.", as typed into the address bar: "github.com/x".
+        var addressLower: String
         var titleIsASCII: Bool
         var urlIsASCII: Bool
 
@@ -43,6 +45,7 @@ struct History: Codable {
             self.urlLower = urlLower
             self.hostLower = hostLower
             self.site = site
+            self.addressLower = OmniboxText.address(fromLowercased: urlLower)
             self.titleIsASCII = titleLower.utf8.allSatisfy { $0 < 128 }
             self.urlIsASCII = urlLower.utf8.allSatisfy { $0 < 128 }
         }
@@ -56,8 +59,13 @@ struct History: Codable {
     private var meta: [EntryMeta] = []
     private var knownKeys: Set<VisitKey> = []
 
+    /// How many times each site (host without "www.") was opened by typing its address or
+    /// picking it in the address bar or ⌘T, like Chrome's typed count: those sites are the
+    /// ones the bar completes inline.
+    private(set) var typedSites: [String: Int] = [:]
+
     enum CodingKeys: String, CodingKey {
-        case entries
+        case entries, typedSites
     }
 
     init() {}
@@ -65,12 +73,20 @@ struct History: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         entries = try container.decodeIfPresent([HistoryEntry].self, forKey: .entries) ?? []
+        typedSites = (try? container.decodeIfPresent([String: Int].self, forKey: .typedSites)) ?? [:]
         rebuildIndex()
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(entries, forKey: .entries)
+        if !typedSites.isEmpty { try container.encode(typedSites, forKey: .typedSites) }
+    }
+
+    /// Counts opening `url` from the address bar or ⌘T as typed.
+    mutating func recordTyped(_ url: URL) {
+        guard Self.isRecorded(url) else { return }
+        typedSites[Self.site(of: url), default: 0] += 1
     }
 
     private mutating func rebuildIndex() {
@@ -148,6 +164,7 @@ struct History: Codable {
             entries.removeAll()
             meta.removeAll()
             knownKeys.removeAll()
+            typedSites.removeAll()
             return
         }
         filterKeeping { entry in
@@ -353,6 +370,91 @@ struct History: Codable {
             }
         }
         return top.map { matches[$0.index] }
+    }
+
+    /// History's part of the address bar's suggestions for `query`: the best matching pages,
+    /// and, for a one-word query that starts a site's address ("you" → youtube.com), that
+    /// site's home page, scored with every visit to the site. That's how Chrome offers a site
+    /// you go to often even when you never opened its home page.
+    func omniboxMatches(for query: String, now: Date = .now, pageLimit: Int = 12, siteLimit: Int = 3) -> [OmniboxRanking.Match] {
+        let parsed = OmniboxRanking.Query(query)
+        guard !parsed.words.isEmpty, !entries.isEmpty else { return [] }
+        let nowTime = now.timeIntervalSinceReferenceDate
+        var top: [(index: Int, score: Double)] = []
+        top.reserveCapacity(pageLimit + 1)
+        var topMatch: [Int: Double] = [:]
+
+        struct SiteTotal { var visits = 0; var last = 0.0; var root: Int?; var busiest: Int; var match: Double }
+        var sites: [String: SiteTotal] = [:]
+        let sitesOn = parsed.siteQuery != nil && siteLimit > 0
+
+        for i in entries.indices {
+            let m = meta[i]
+            let match = OmniboxRanking.matchClass(parsed, address: m.addressLower, host: m.hostLower,
+                                                  title: m.titleLower, url: m.urlLower)
+            guard match > 0 else { continue }
+            let entry = entries[i]
+            let last = entry.lastVisited.timeIntervalSinceReferenceDate
+            let score = match + OmniboxRanking.frecencyWeight
+                * OmniboxRanking.frecency(visits: entry.visitCount, typed: 0, daysAgo: (nowTime - last) / 86_400)
+            if top.count < pageLimit {
+                Self.insertDescending(&top, item: (i, score))
+                topMatch[i] = match
+            } else if score > top[top.count - 1].score {
+                topMatch[top.removeLast().index] = nil
+                Self.insertDescending(&top, item: (i, score))
+                topMatch[i] = match
+            }
+            if sitesOn, let siteQuery = parsed.siteQuery {
+                let siteMatch: Double = m.site.hasPrefix(siteQuery) ? OmniboxRanking.addressPrefix
+                    : OmniboxText.contains(m.site, "." + siteQuery) ? OmniboxRanking.hostLabel : 0
+                guard siteMatch > 0 else { continue }
+                let isRoot = entry.url.query() == nil && (entry.url.path() == "/" || entry.url.path().isEmpty)
+                if var total = sites[m.site] {
+                    total.visits += entry.visitCount
+                    total.last = max(total.last, last)
+                    if isRoot, total.root.map({ entries[$0].visitCount < entry.visitCount }) ?? true { total.root = i }
+                    if entries[total.busiest].visitCount < entry.visitCount { total.busiest = i }
+                    sites[m.site] = total
+                } else {
+                    sites[m.site] = SiteTotal(visits: entry.visitCount, last: last, root: isRoot ? i : nil, busiest: i, match: siteMatch)
+                }
+            }
+        }
+
+        var out = top.map { item in
+            OmniboxRanking.Match(entry: entries[item.index], match: topMatch[item.index] ?? 0, score: item.score,
+                                 visits: entries[item.index].visitCount, typed: 0, isSiteHome: false)
+        }
+        guard sitesOn else { return out }
+        var siteMatches: [OmniboxRanking.Match] = []
+        for (site, total) in sites {
+            let typed = typedSites[site] ?? 0
+            let score = total.match + OmniboxRanking.frecencyWeight
+                * OmniboxRanking.frecency(visits: total.visits, typed: typed, daysAgo: (nowTime - total.last) / 86_400)
+            let home: HistoryEntry
+            if let root = total.root {
+                home = entries[root]
+            } else {
+                // Never opened the home page itself: offer it on the busiest page's host, once
+                // the site has seen more than one visit.
+                guard total.visits >= 2 || typed >= 1 else { continue }
+                let busiest = entries[total.busiest]
+                var parts = URLComponents()
+                parts.scheme = busiest.url.scheme
+                parts.host = busiest.url.host()
+                parts.port = busiest.url.port
+                parts.path = "/"
+                guard let url = parts.url else { continue }
+                home = HistoryEntry(url: url, title: site, profileID: busiest.profileID,
+                                    lastVisited: Date(timeIntervalSinceReferenceDate: total.last), visitCount: total.visits)
+            }
+            siteMatches.append(OmniboxRanking.Match(entry: home, match: total.match, score: score,
+                                                    visits: total.visits, typed: typed, isSiteHome: true))
+        }
+        siteMatches.sort { $0.score > $1.score }
+        out.append(contentsOf: siteMatches.prefix(siteLimit))
+        return out
     }
 
     /// The site a page belongs to, for telling sites apart: its host without "www.".

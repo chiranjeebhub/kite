@@ -7,7 +7,11 @@ struct CommandBar: View {
     @Environment(PagePool.self) private var pool
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    /// What was typed; results are found for this.
     @State private var query: String
+    /// The field's text: what was typed, plus an address completed inline after it.
+    @State private var fieldText: String
+    @State private var autocomplete: InlineAutocomplete
     @State private var highlighted = 0
     /// The engine's suggestions for the active query, updated atomically so results recompute once.
     @State private var suggestionBatch = Omnibox.SuggestionBatch()
@@ -18,6 +22,8 @@ struct CommandBar: View {
 
     init(initialQuery: String = "", initialResults: [OmniboxResult] = []) {
         _query = State(initialValue: initialQuery)
+        _fieldText = State(initialValue: initialQuery)
+        _autocomplete = State(initialValue: InlineAutocomplete(typed: initialQuery))
         _results = State(initialValue: initialResults)
         seeded = !initialQuery.isEmpty
     }
@@ -27,10 +33,27 @@ struct CommandBar: View {
                         suggestions: suggestionBatch.items, suggestionsQuery: suggestionBatch.query)
     }
 
+    /// Finds results for what was typed and completes the top page's address in the field.
+    private func refresh() {
+        let outcome = Omnibox.outcome(for: query, sources: .commandBar, store: store, pool: pool,
+                                      suggestions: suggestionBatch.items, suggestionsQuery: suggestionBatch.query,
+                                      allowsInline: autocomplete.allowsInline)
+        results = outcome.results
+        if let text = autocomplete.apply(outcome.completion) {
+            fieldText = text
+            if let completed = autocomplete.completed {
+                InlineAutocomplete.selectCompletion(typed: autocomplete.typed, completed: completed)
+            }
+        }
+    }
+
     /// The field's glyph follows what Return would do.
     private var fieldSymbol: String {
         if store.pendingSplitTabID != nil { return "rectangle.split.2x1" }
-        return Omnibox.url(from: query.trimmingCharacters(in: .whitespaces)) == nil ? "magnifyingglass" : "globe"
+        if case .search = results.first { return "magnifyingglass" }
+        if case .suggestion = results.first { return "magnifyingglass" }
+        return Omnibox.url(from: fieldText.trimmingCharacters(in: .whitespaces)) == nil && autocomplete.completed == nil
+            ? "magnifyingglass" : "globe"
     }
 
     var body: some View {
@@ -46,9 +69,11 @@ struct CommandBar: View {
         .onAppear {
             if seeded {
                 if !store.commandBarSeed.isEmpty { store.commandBarSeed = "" }
-                Self.moveCaretToEnd()
+                // Letters typed on the new tab page complete like letters typed here.
+                refresh()
+                if autocomplete.completed == nil { Self.moveCaretToEnd() }
             } else if !store.commandBarSeed.isEmpty {
-                query = store.commandBarSeed
+                fieldText = store.commandBarSeed
                 store.commandBarSeed = ""
                 Self.moveCaretToEnd()
             }
@@ -69,11 +94,13 @@ struct CommandBar: View {
                 focused = true
             }
         }
-        .onChange(of: query) {
+        .onChange(of: fieldText) { _, text in
+            guard autocomplete.fieldChanged(to: text) else { return }
             highlighted = 0
-            results = matchingResults()
+            query = text
+            refresh()
         }
-        .onChange(of: suggestionBatch) { results = matchingResults() }
+        .onChange(of: suggestionBatch) { refresh() }
         .task(id: query) {
             let trimmed = query.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty,
@@ -94,13 +121,13 @@ struct CommandBar: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 24)
                     .contentTransition(.symbolEffect(.replace))
-                TextField(store.pendingSplitTabID == nil ? "Search or Enter URL…" : "Open a page beside this one…", text: $query)
+                TextField(store.pendingSplitTabID == nil ? "Search or Enter URL…" : "Open a page beside this one…", text: $fieldText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 21))
                     .focused($focused)
                     .onSubmit { activate(highlighted) }
-                if !query.isEmpty {
-                    Button { query = "" } label: {
+                if !fieldText.isEmpty {
+                    Button { fieldText = "" } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 15)).foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
@@ -180,7 +207,9 @@ struct CommandBar: View {
         switch all[index] {
         case .tab(let tab): store.selectTab(tab.id)
         case .favorite(let fav): store.selectFavorite(fav.id)
-        case .history(let entry): store.openTab(entry.url, title: entry.title)
+        case .history(let entry):
+            if !store.isPrivate { pool.history.recordTyped(entry.url) }
+            store.openTab(entry.url, title: entry.title)
         case .action(let action):
             close()
             run(action)
@@ -192,6 +221,7 @@ struct CommandBar: View {
                 openSettings(pane)
                 return
             }
+            if !store.isPrivate { pool.history.recordTyped(url) }
             store.openTab(url)
         case .search(let q), .suggestion(let q):
             if let url = SearchEngine.current().url(searching: q) { store.openTab(url) }
@@ -247,7 +277,11 @@ struct CommandBar: View {
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
-                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+                let length = (editor.string as NSString).length
+                // A completed address selects only its added part; leave that selection alone.
+                let selection = editor.selectedRange()
+                if selection.length > 0, selection.location > 0 { return }
+                editor.setSelectedRange(NSRange(location: length, length: 0))
             }
         }
     }

@@ -17,7 +17,11 @@ struct AddressEditor: View {
     @Environment(BrowserStore.self) private var store
     @Environment(PagePool.self) private var pool
     @Environment(\.openSettings) private var openSettings
+    /// What was typed; results are found for this.
     @State private var query: String
+    /// The field's text: what was typed, plus an address completed inline after it.
+    @State private var fieldText: String
+    @State private var autocomplete: InlineAutocomplete
     /// The address the editor opened with; suggestions show once the text differs from it.
     private let original: String
     @State private var highlighted = 0
@@ -30,6 +34,8 @@ struct AddressEditor: View {
     init(url: URL?) {
         original = url?.absoluteString ?? ""
         _query = State(initialValue: original)
+        _fieldText = State(initialValue: original)
+        _autocomplete = State(initialValue: InlineAutocomplete(typed: original))
     }
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
@@ -39,13 +45,13 @@ struct AddressEditor: View {
         let accent = store.selectedSpace?.accent ?? .accentColor
         VStack(spacing: 0) {
             HStack(spacing: 7) {
-                TextField("Search or Enter URL…", text: $query)
+                TextField("Search or Enter URL…", text: $fieldText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($focused)
                     .onSubmit(submit)
-                if !query.isEmpty {
-                    Button { query = "" } label: {
+                if !fieldText.isEmpty {
+                    Button { fieldText = "" } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
@@ -108,8 +114,10 @@ struct AddressEditor: View {
         .onChange(of: focused) { _, isFocused in if !isFocused, !settling { end() } }
         .onChange(of: store.selectedTab?.id) { end() }
         .onChange(of: store.selectedSpaceID) { end() }
-        .onChange(of: query) {
+        .onChange(of: fieldText) { _, text in
+            guard autocomplete.fieldChanged(to: text) else { return }
             highlighted = 0
+            query = text
             refresh()
         }
         .onChange(of: suggestionBatch) { refresh() }
@@ -127,14 +135,23 @@ struct AddressEditor: View {
     }
 
     private func refresh() {
-        results = Omnibox.results(for: query, sources: .addressField, store: store, pool: pool,
-                                  suggestions: suggestionBatch.items, suggestionsQuery: suggestionBatch.query)
+        let outcome = Omnibox.outcome(for: query, sources: .addressField, store: store, pool: pool,
+                                      suggestions: suggestionBatch.items, suggestionsQuery: suggestionBatch.query,
+                                      allowsInline: autocomplete.allowsInline && query != original)
+        results = outcome.results
+        if let text = autocomplete.apply(outcome.completion) {
+            fieldText = text
+            if let completed = autocomplete.completed {
+                InlineAutocomplete.selectCompletion(typed: autocomplete.typed, completed: completed)
+            }
+        }
     }
 
     private func submit() {
         if showsResults, results.indices.contains(highlighted) {
             activate(results[highlighted])
         } else if let url = Omnibox.url(from: trimmed) {
+            if !store.isPrivate { pool.history.recordTyped(url) }
             load(url)
         } else if !trimmed.isEmpty, let url = SearchEngine.current().url(searching: trimmed) {
             load(url)
@@ -147,6 +164,12 @@ struct AddressEditor: View {
         switch result {
         case .tab(let tab): store.selectTab(tab.id)
         case .favorite(let fav): store.selectFavorite(fav.id)
+        case .history(let entry):
+            if !store.isPrivate { pool.history.recordTyped(entry.url) }
+            load(entry.url)
+        case .go(let url):
+            if !store.isPrivate { pool.history.recordTyped(url) }
+            load(url)
         default: if let url = Omnibox.destination(of: result) { load(url) }
         }
         end()

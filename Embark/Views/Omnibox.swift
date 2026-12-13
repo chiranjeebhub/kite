@@ -1,33 +1,5 @@
 import SwiftUI
 
-/// One line of the ⌘T bar or of the sidebar address field's suggestions.
-enum OmniboxResult: Identifiable, Equatable {
-    case tab(BrowserTab), favorite(Favorite), history(HistoryEntry), action(BrowserAction), go(URL), search(String), suggestion(String)
-
-    var id: String {
-        switch self {
-        case .tab(let t): "tab-\(t.id)"
-        case .favorite(let f): "fav-\(f.id)"
-        case .history(let h): "history-\(h.id)"
-        case .action(let a): "action-\(a.id)"
-        case .go(let u): "go-\(u)"
-        case .search(let q): "search-\(q)"
-        case .suggestion(let q): "suggestion-\(q)"
-        }
-    }
-
-    /// The page this result opens, if it is one.
-    var pageURL: URL? {
-        switch self {
-        case .tab(let t): t.url
-        case .favorite(let f): f.url
-        case .history(let h): h.url
-        case .go(let u): u
-        case .action, .search, .suggestion: nil
-        }
-    }
-}
-
 /// What the ⌘T bar and the address field have in common: finding results and search suggestions.
 enum Omnibox {
     /// Where results come from. The ⌘T bar finds actions and, with nothing typed, open tabs
@@ -36,9 +8,11 @@ enum Omnibox {
         var actions = true
         var tabLimit = 5
         var recentWhenEmpty = true
+        var limits = OmniboxRanking.Limits()
 
         static let commandBar = Sources()
-        static let addressField = Sources(actions: false, tabLimit: 3, recentWhenEmpty: false)
+        static let addressField = Sources(actions: false, tabLimit: 3, recentWhenEmpty: false,
+                                          limits: OmniboxRanking.Limits(pages: 3, suggestions: 3, actions: 0))
     }
 
     /// Combined suggestion payload so query + items update atomically (one result recompute, not two).
@@ -47,18 +21,27 @@ enum Omnibox {
         var items: [String] = []
     }
 
-    /// Results for `query`, best first. Searching history goes through up to 20,000 pages, so
-    /// this runs when the query or suggestions change, not on every redraw.
+    /// Results for `query`, best first, without completing anything inline.
     @MainActor static func results(for query: String, sources: Sources, store: BrowserStore, pool: PagePool,
                                    suggestions: [String], suggestionsQuery: String) -> [OmniboxResult] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard let space = store.selectedSpace else { return [] }
-        var out: [OmniboxResult] = []
-        out.reserveCapacity(sources.tabLimit + 10)
+        outcome(for: query, sources: sources, store: store, pool: pool, suggestions: suggestions,
+                suggestionsQuery: suggestionsQuery, allowsInline: false).results
+    }
 
-        // Empty query fast path (most common when pressing ⌘T): avoid lowercasing, filtering,
-        // and temporary URL array allocations.
+    /// Results for `query`, best first (see OmniboxRanking), and the field's text with the top
+    /// page's address completed after what was typed, when it should be. Searching history goes
+    /// through up to 20,000 pages, so this runs when the query or suggestions change, not on
+    /// every redraw.
+    @MainActor static func outcome(for query: String, sources: Sources, store: BrowserStore, pool: PagePool,
+                                   suggestions: [String], suggestionsQuery: String,
+                                   allowsInline: Bool) -> OmniboxRanking.Outcome {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard let space = store.selectedSpace else { return OmniboxRanking.Outcome() }
+
+        // Empty query fast path (most common when pressing ⌘T): open tabs, then recent sites.
         if q.isEmpty {
+            var out: [OmniboxResult] = []
+            out.reserveCapacity(sources.tabLimit + 4)
             for tab in space.tabs.prefix(sources.tabLimit) {
                 out.append(.tab(tab))
             }
@@ -71,51 +54,17 @@ enum Omnibox {
                     out.append(.history(entry))
                 }
             }
-            return out
+            return OmniboxRanking.Outcome(results: out)
         }
 
-        if let url = url(from: q) { out.append(.go(url)) }
         // While splitting, only pages make sense.
-        if sources.actions, store.pendingSplitTabID == nil {
-            for action in BrowserAction.matching(q).prefix(3) {
-                out.append(.action(action))
-            }
-        }
-        var tabMatches = 0
-        for tab in space.tabs {
-            if tab.displayTitle.range(of: q, options: .caseInsensitive) != nil
-                || tab.title.range(of: q, options: .caseInsensitive) != nil
-                || tab.url.absoluteString.range(of: q, options: .caseInsensitive) != nil {
-                out.append(.tab(tab))
-                tabMatches += 1
-                if tabMatches >= sources.tabLimit { break }
-            }
-        }
-        var favMatches = 0
-        for fav in space.favorites {
-            if fav.title.range(of: q, options: .caseInsensitive) != nil {
-                out.append(.favorite(fav))
-                favMatches += 1
-                if favMatches >= 3 { break }
-            }
-        }
-        // Pages already open as a tab or favorite show up above instead.
-        var open = Set<URL>()
-        open.reserveCapacity(space.tabs.count + space.favorites.count)
-        for tab in space.tabs { open.insert(tab.url) }
-        for fav in space.favorites { open.insert(fav.url) }
+        let actions = sources.actions && store.pendingSplitTabID == nil
+            ? Array(BrowserAction.matching(q).prefix(sources.limits.actions)) : []
         // History here is shared by every profile, so the bar suggests the same pages in any space.
-        var historyMatches = 0
-        for entry in History.uniquePages(pool.history.search(q, limit: 24)) where !open.contains(entry.url) {
-            out.append(.history(entry))
-            historyMatches += 1
-            if historyMatches >= 5 { break }
-        }
-        out.append(.search(q))
-        if suggestionsQuery == q {
-            for item in suggestions where item != q { out.append(.suggestion(item)) }
-        }
-        return out
+        return OmniboxRanking.rank(query: q, typedURL: url(from: q), tabs: space.tabs, favorites: space.favorites,
+                                   history: pool.history.omniboxMatches(for: q), suggestions: suggestions,
+                                   suggestionsMatch: suggestionsQuery == q, actions: actions,
+                                   limits: sources.limits, allowsInline: allowsInline)
     }
 
     /// The search engine's suggestions for `query` once typing pauses, or nil if typing went on
@@ -275,11 +224,5 @@ struct OmniboxRow: View, Equatable {
     }
 
     /// "example.com/path" without the scheme or a lone trailing slash.
-    static func displayAddress(_ url: URL) -> String {
-        var text = url.absoluteString
-        for prefix in ["https://", "http://"] where text.hasPrefix(prefix) { text.removeFirst(prefix.count) }
-        if text.hasPrefix("www.") { text.removeFirst(4) }
-        if text.hasSuffix("/") { text.removeLast() }
-        return text
-    }
+    static func displayAddress(_ url: URL) -> String { OmniboxText.displayAddress(url) }
 }

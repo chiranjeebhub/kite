@@ -82,6 +82,18 @@ final class HistoryStore {
         return history.rankIndices(indices, for: key, limit: limit)
     }
 
+    /// History's matches for the address bar and ⌘T (see History.omniboxMatches).
+    func omniboxMatches(for query: String) -> [OmniboxRanking.Match] {
+        history.omniboxMatches(for: query)
+    }
+
+    /// Opening `url` from the address bar or ⌘T: its site is then completed inline as you type.
+    func recordTyped(_ url: URL) {
+        history.recordTyped(url)
+        changeCount += 1
+        save()
+    }
+
     func remove(_ ids: Set<HistoryEntry.ID>) {
         history.remove(ids)
         changeCount += 1
