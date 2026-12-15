@@ -166,6 +166,7 @@ typedef NS_ENUM(NSInteger, EMBDownloadState) {
 - (void)goBack;
 - (void)goForward;
 - (void)reload;
+- (void)reloadIgnoringCache;
 - (void)close;
 
 /// Highlights matches of `text`. `findNext` moves to the next match of the same text.

@@ -1290,6 +1290,7 @@ private:
 - (void)goBack { if (_browser) _browser->GoBack(); }
 - (void)goForward { if (_browser) _browser->GoForward(); }
 - (void)reload { if (_browser) _browser->Reload(); }
+- (void)reloadIgnoringCache { if (_browser) _browser->ReloadIgnoreCache(); }
 
 - (void)find:(NSString *)text forward:(BOOL)forward findNext:(BOOL)findNext {
     if (_browser) _browser->GetHost()->Find(text.UTF8String, forward, false, findNext);

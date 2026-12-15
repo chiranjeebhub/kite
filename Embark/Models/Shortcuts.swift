@@ -63,7 +63,7 @@ struct Shortcut: Codable, Hashable, Sendable {
 enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
     case newTab, openLocation, closeTab, reopenClosedTab, newNote, quickNote, newFolder, addToFavorites
     case nextTab, previousTab, copyURL, copyMarkdownLink, clearToday
-    case back, forward, reload, stop, find, findNext, findPrevious
+    case back, forward, reload, hardReload, stop, find, findNext, findPrevious
     case zoomIn, zoomOut, actualSize, reader, capture, print, developerTools
     case nextSpace, previousSpace, toggleSidebar, library, downloads, history
     case newSplit, previousPane, nextPane
@@ -81,7 +81,7 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .newTab, .openLocation, .closeTab, .reopenClosedTab, .newNote, .quickNote, .newFolder, .addToFavorites,
              .nextTab, .previousTab, .copyURL, .copyMarkdownLink, .clearToday: .tabs
-        case .back, .forward, .reload, .stop, .find, .findNext, .findPrevious,
+        case .back, .forward, .reload, .hardReload, .stop, .find, .findNext, .findPrevious,
              .zoomIn, .zoomOut, .actualSize, .reader, .capture, .print, .developerTools: .page
         case .nextSpace, .previousSpace, .toggleSidebar, .library, .downloads, .history: .spaces
         case .newSplit, .previousPane, .nextPane: .split
@@ -107,6 +107,7 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
         case .back: "Back"
         case .forward: "Forward"
         case .reload: "Reload"
+        case .hardReload: "Hard reload (skip the cache)"
         case .stop: "Stop loading"
         case .find: "Find on page"
         case .findNext: "Find next"
@@ -151,6 +152,8 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
         case .back: Shortcut("[")
         case .forward: Shortcut("]")
         case .reload: Shortcut("r")
+        // ⌘⇧R, as in Chrome and Arc. (Safari has Reader there; Kite's Reader is ⌃⌘R.)
+        case .hardReload: Shortcut("r", [.command, .shift])
         case .stop: Shortcut(".")
         case .find: Shortcut("f")
         case .findNext: Shortcut("g")
@@ -158,7 +161,7 @@ enum ShortcutCommand: String, CaseIterable, Identifiable, Codable {
         case .zoomIn: Shortcut("=")
         case .zoomOut: Shortcut("-")
         case .actualSize: Shortcut("0")
-        case .reader: Shortcut("r", [.command, .shift])
+        case .reader: Shortcut("r", [.command, .control])
         case .capture: Shortcut("2", [.command, .shift])
         case .print: Shortcut("p")
         case .developerTools: Shortcut("i", [.command, .option])

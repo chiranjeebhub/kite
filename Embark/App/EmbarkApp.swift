@@ -388,6 +388,8 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut(key(.forward))
             Button("Reload") { pool.existingPage(for: store.selectedTab?.id)?.reload() }
                 .keyboardShortcut(key(.reload))
+            Button("Hard Reload") { pool.existingPage(for: store.selectedTab?.id)?.reloadIgnoringCache() }
+                .keyboardShortcut(key(.hardReload))
             Button("Stop") { selectedPage?.stopLoading() }
                 .keyboardShortcut(key(.stop))
             Button("Copy URL") { store.copySelectedURL() }

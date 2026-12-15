@@ -112,6 +112,7 @@ final class WebKitPage: NSObject, BrowserPage, WKNavigationDelegate, WKUIDelegat
     func goBack() { webView.goBack() }
     func goForward() { webView.goForward() }
     func reload() { webView.reload() }
+    func reloadIgnoringCache() { webView.reloadFromOrigin() }
     func stopLoading() { webView.stopLoading() }
     func countCookies(_ completion: @escaping (Int) -> Void) {
         guard let host = webView.url?.host()?.lowercased() else { completion(0); return }

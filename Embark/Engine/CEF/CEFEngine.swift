@@ -182,6 +182,7 @@ final class CEFPage: NSObject, BrowserPage, EMBCEFBrowserDelegate {
     func goBack() { browser.goBack() }
     func goForward() { browser.goForward() }
     func reload() { browser.reload() }
+    func reloadIgnoringCache() { browser.reloadIgnoringCache() }
     func close() {
         passkeys.cancelAll()
         browser.close()

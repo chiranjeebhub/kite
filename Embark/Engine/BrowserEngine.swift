@@ -75,6 +75,8 @@ protocol BrowserPage: AnyObject {
     func goBack()
     func goForward()
     func reload()
+    /// Reloads without the cache, fetching everything again (⌘⇧R, as in Chrome).
+    func reloadIgnoringCache()
     /// Releases the renderer. The page is discarded afterwards.
     func close()
 
@@ -120,6 +122,7 @@ protocol BrowserPage: AnyObject {
 
 extension BrowserPage {
     var hasNativeSwipeNavigation: Bool { false }
+    func reloadIgnoringCache() { reload() }
     var security: PageSecurity { PageSecurity(isSecure: false, hasCertificateError: false, certificate: nil) }
     func permission(_ permission: SitePermission) -> PermissionValue { .default }
     func defaultPermission(_ permission: SitePermission) -> PermissionValue { .default }

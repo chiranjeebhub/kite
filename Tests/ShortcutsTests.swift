@@ -8,6 +8,13 @@ struct ShortcutsTests {
         #expect(defaults.allSatisfy { $0.problem == nil })
     }
 
+    @Test func commandShiftRIsAHardReloadAsInChrome() {
+        let map = ShortcutMap()
+        #expect(map.command(for: Shortcut("r", [.command, .shift])) == .hardReload)
+        #expect(map.command(for: Shortcut("r")) == .reload)
+        #expect(map.shortcut(for: .reader) == Shortcut("r", [.command, .control]))
+    }
+
     @Test func keyCapsPutModifiersInTheMacsOrder() {
         #expect(Shortcut("t").keyCaps == ["⌘", "T"])
         #expect(Shortcut("left", [.command, .option]).keyCaps == ["⌥", "⌘", "←"])
