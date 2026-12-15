@@ -146,10 +146,14 @@ struct BrowserWindow: View {
         .onAppear { installSidebarShortcut(); MenuTracking.start() }
         .onAppear { Perf.reach(.windowShown) }
         .onAppear(perform: installTabSwitcher)
-        .onDisappear {
-            sidebarShortcut.map(NSEvent.removeMonitor); sidebarShortcut = nil
-            switcherMonitor.map(NSEvent.removeMonitor); switcherMonitor = nil
-        }
+        .onDisappear(perform: removeKeyMonitors)
+    }
+
+    private func removeKeyMonitors() {
+        if let monitor = sidebarShortcut { NSEvent.removeMonitor(monitor) }
+        sidebarShortcut = nil
+        if let monitor = switcherMonitor { NSEvent.removeMonitor(monitor) }
+        switcherMonitor = nil
     }
 
     /// A page on screen is showing a video (or other element) full screen.

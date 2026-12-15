@@ -272,19 +272,17 @@ enum CloudSync {
             )
         }
 
-        let latestUpdate = max(
-            previous?.updatedAt ?? .distantPast,
-            max(
-                syncedProfiles.map(\.updatedAt).max() ?? .distantPast,
-                syncedSpaces.map { s in
-                    max(s.updatedAt,
-                        max(s.favorites.map(\.updatedAt).max() ?? .distantPast,
-                            max(s.folders.map(\.updatedAt).max() ?? .distantPast,
-                                max(s.folderTabs.map(\.updatedAt).max() ?? .distantPast,
-                                    (s.notes ?? []).map(\.updatedAt).max() ?? .distantPast))))
-                }.max() ?? .distantPast
-            )
-        )
+        // Spelled out step by step: as one nested max(…) it was too slow for the compiler to type-check.
+        var dates: [Date] = [previous?.updatedAt ?? .distantPast]
+        dates.append(contentsOf: syncedProfiles.map(\.updatedAt))
+        for synced in syncedSpaces {
+            dates.append(synced.updatedAt)
+            dates.append(contentsOf: synced.favorites.map(\.updatedAt))
+            dates.append(contentsOf: synced.folders.map(\.updatedAt))
+            dates.append(contentsOf: synced.folderTabs.map(\.updatedAt))
+            dates.append(contentsOf: (synced.notes ?? []).map(\.updatedAt))
+        }
+        let latestUpdate: Date = dates.max() ?? .distantPast
 
         return Snapshot(
             schemaVersion: 1,
